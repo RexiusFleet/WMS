@@ -1952,6 +1952,21 @@
       '<button class="btn sm ghost" data-act="bill-cust-collapse">Cancel</button>' +
       "</td></tr>";
   }
+  // Closing-month dropdown: earliest month with any rental or invoice through 3 months ahead, newest first.
+  function billMonthOptions(sel) {
+    var now = nowMonth(), first = now, last = now, i;
+    for (i = 0; i < 3; i++) last = nextMonthKey(last);
+    function consider(k) { if (/^\d{4}-\d{2}$/.test(k || "")) { if (k < first) first = k; if (k > last) last = k; } }
+    consider(sel);
+    (state.rentals || []).forEach(function (r) { consider(monthKey(r.startDate)); });
+    (state.invoices || []).forEach(function (inv) { consider(inv.periodMonth); });
+    var out = [], guard = 0;
+    for (var k = last; k >= first && guard < 600; k = prevMonthKey(k), guard++) {
+      var p = k.split("-");
+      out.push({ v: k, t: new Date(+p[0], +p[1] - 1, 1).toLocaleString("en-US", { month: "long", year: "numeric" }) });
+    }
+    return out;
+  }
   function renderBilling(v) {
     var ym = ui.billMonth;
     var newList = newRentalsForMonth(ym);
@@ -2089,7 +2104,7 @@
 
     v.innerHTML =
       '<div class="pagehead"><div><h2>Billing</h2><div class="sub">Your monthly close, in order — new rentals, pick-up fee billing, removed from recurring, needs to be added to recurring, return credit, and the recurring roster</div></div>' +
-      '<div class="fld" style="min-width:180px"><label>Closing month</label><input class="in" id="bill-month" type="month" value="' + ym + '"></div></div>' +
+      '<div class="fld" style="min-width:180px"><label>Closing month</label><select class="in" id="bill-month">' + opt(billMonthOptions(ym), ym) + '</select></div></div>' +
 
       billingSectionHtml("new",
         '<span class="stage-badge">1</span>&nbsp; New rentals — ' + monthLabel(ym),
