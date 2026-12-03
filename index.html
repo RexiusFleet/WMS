@@ -2205,7 +2205,8 @@
     function billCell(key, r, ex) {
       var cont = containerById(r.containerId) || salesContainerById(r.containerId);
       switch (key) {
-        case "customer":  return "<td>" + customerCellHtml(r.customerId) + "</td>";
+        case "customer":  var ps = rentalPurchaseSale(r);
+                          return "<td>" + customerCellHtml(r.customerId) + (ps ? '<div class="subline" style="white-space:normal;color:var(--ok);font-weight:600">' + esc(ps.notes || RENTAL_PURCHASE_TAG) + " \u00b7 sold for " + money(ps.salePrice, 0) + "</div>" : "") + "</td>";
         case "amount":    return '<td class="num money" style="color:' + (ex.amountColor || "var(--primary)") + ';font-weight:700">' + ex.amountHtml + "</td>";
         case "po":        return "<td>" + (esc(r.poNumber) || "—") + "</td>";
         case "size":      return "<td>" + esc(cont ? cont.type : "—") + "</td>";
@@ -2609,7 +2610,8 @@
     var rows = list.map(function (s) {
       var acct = customerAccountNumber(s.customerId);
       return "<tr>" +
-        '<td style="font-weight:600">' + esc(s.customerName) + (acct ? '<div class="subline mono">Acct ' + esc(acct) + "</div>" : "") + "</td>" +
+        '<td style="font-weight:600">' + esc(s.customerName) + (acct ? '<div class="subline mono">Acct ' + esc(acct) + "</div>" : "") +
+        (s.notes ? '<div class="subline" style="white-space:normal;font-weight:400">' + esc(s.notes) + "</div>" : "") + "</td>" +
         '<td class="cid">' + esc(s.containerId) + "</td>" +
         '<td class="num">' + (s.confirmedDate ? fmtDate(s.confirmedDate) : "—") + "</td>" +
         '<td class="num money">' + money(s.salePrice, 0) + "</td>" +
