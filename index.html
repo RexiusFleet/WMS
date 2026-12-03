@@ -1559,6 +1559,7 @@
     renderFleetTable();
   }
 
+  var YARD_LOCATION = "Yard";
   function fleetList() {
     var term = ui.fleetQ.trim().toLowerCase();
     return state.containers.filter(function (c) {
@@ -1582,7 +1583,7 @@
         '<td class="cid">' + esc(c.id) + "</td>" +
         "<td>" + esc(c.type) + "</td>" +
         '<td class="muted">' + esc(c.grade) + "</td>" +
-        "<td>" + (esc(c.location) || "—") + "</td>" +
+        "<td>" + (esc(r && r.shipToAddress ? r.shipToAddress : c.location) || "—") + "</td>" +
         "<td>" + badge(effStatus(c)) + "</td>" +
         '<td class="num">' + (esc((r ? r.rentalNumber : c.rentalNumber) || "") || "—") + "</td>" +
         '<td class="num">' + (r ? money(r.monthlyRate, 0) : "—") + "</td>" +
@@ -5451,7 +5452,12 @@
         shipToAddress: shipTo, driver: card.driver || "", notes: notes,
         addedToRecurring: false
       });
+      // the container is now at the customer's site
+      if (shipTo) state.containers = state.containers.map(function (c) { return c.id === containerId ? Object.assign({}, c, { location: shipTo }) : c; });
     } else if (card.category === "Rental Return") {
+      // back in the yard: clear the customer's address off the container
+      var backId = containerId || (rental ? rental.containerId : "");
+      state.containers = state.containers.map(function (c) { return c.id === backId ? Object.assign({}, c, { location: YARD_LOCATION }) : c; });
       if (rental) {
         state.rentals = state.rentals.map(function (r) {
           return r.id === rental.id ? Object.assign({}, r, { endDate: billDate || r.requestedReturnDate || actualDate, requestedReturnDate: billDate || r.requestedReturnDate || "", actualReturnDate: actualDate, containerId: containerId || r.containerId }) : r;
