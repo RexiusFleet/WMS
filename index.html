@@ -428,7 +428,7 @@
     collQ: "", collStageFilter: "open",
     haulQ: "", haulFilter: "all",
     salesQ: "", salesFilter: "Available", salesSize: null, salesCond: null,
-    quoteQ: "", quoteCatFilter: QUOTE_CATEGORIES.indexOf(lastNavSaved().quoteCat) !== -1 ? lastNavSaved().quoteCat : "Rental", quoteStatusFilter: "all",
+    quoteQ: "", quoteCatFilter: QUOTE_CATEGORIES.indexOf(lastNavSaved().quoteCat) !== -1 ? lastNavSaved().quoteCat : "Rental", quoteStatusFilter: "open",
     queueFilter: "all", dispatchViewMode: "month", dispatchRefDate: today(), dispatchDriverFilter: DRIVERS[0],
     salesBillQ: "", salesBillFilter: "all",
     completedJobsQ: "", completedJobsCatFilter: "all"
@@ -3270,23 +3270,36 @@
     if (q.category === "Sales") return Number(q.salePrice) || 0;
     return Number(q.haulAmount) || 0;
   }
+  /* Where a quote stands: "pending" = sent, not approved yet; "awaiting" = approved, job still on the dispatch board;
+     "past" = delivered and confirmed, declined, or approved with no job left on the board. Only the first two are live work. */
+  function quoteStage(q) {
+    if (q.status === "Approved") return quoteLinkedUnconfirmedCard(q.id) ? "awaiting" : "past";
+    if (q.status === "Declined") return "past";
+    return "pending";
+  }
+  var QUOTE_STAGE_CHIPS = [{ v: "open", t: "Open" }, { v: "pending", t: "Awaiting approval" }, { v: "awaiting", t: "Approved \u2014 awaiting delivery" }, { v: "past", t: "Past quotes" }];
   function quoteList() {
     var term = ui.quoteQ.trim().toLowerCase();
     return state.quotes.filter(function (q) {
       if (ui.quoteCatFilter !== "all" && q.category !== ui.quoteCatFilter) return false;
-      if (ui.quoteStatusFilter !== "all" && q.status !== ui.quoteStatusFilter) return false;
+      if (ui.quoteStatusFilter !== "all") {
+        var stage = quoteStage(q);
+        if (ui.quoteStatusFilter === "open" ? stage === "past" : stage !== ui.quoteStatusFilter) return false;
+      }
       if (!term) return true;
       return [q.quoteNumber, q.customerName, q.poNumber, q.shipToAddress].join(" ").toLowerCase().indexOf(term) !== -1;
     }).sort(function (a, b) { return (b.createdDate || "").localeCompare(a.createdDate || ""); });
   }
   function renderQuotes(v) {
+    if (!QUOTE_STAGE_CHIPS.some(function (c) { return c.v === ui.quoteStatusFilter; })) ui.quoteStatusFilter = "open";
     v.innerHTML =
-      '<div class="pagehead"><div><h2>' + esc(ui.quoteCatFilter) + ' Quotes<span class="count">' + state.quotes.filter(function (q) { return q.category === ui.quoteCatFilter; }).length + '</span></h2><div class="sub">Searchable ' + esc(ui.quoteCatFilter.toLowerCase()) + ' quote history</div></div>' +
+      '<div class="pagehead"><div><h2>' + esc(ui.quoteCatFilter) + ' Quotes<span class="count">' + state.quotes.filter(function (q) { return q.category === ui.quoteCatFilter && quoteStage(q) !== "past"; }).length + ' open</span></h2><div class="sub">Quotes waiting on approval or delivery. Once a job is delivered and confirmed, its quote drops off this list.</div></div>' +
       '<button class="btn primary" data-act="quote-add">+ New quote</button></div>' +
       '<div class="toolbar"><div class="search"><input class="in" id="quote-search" placeholder="Search quote #, customer, PO, address…" value="' + esc(ui.quoteQ) + '"></div></div>' +
       '<div class="chips" style="margin-bottom:14px">' +
-      ["all"].concat(QUOTE_STATUSES).map(function (s) {
-        return '<button class="chip ' + (ui.quoteStatusFilter === s ? "on" : "") + '" data-act="quote-status-filter" data-filter="' + s + '">' + (s === "all" ? "All statuses" : s) + "</button>";
+      QUOTE_STAGE_CHIPS.map(function (c) {
+        var n = state.quotes.filter(function (q) { return q.category === ui.quoteCatFilter && (c.v === "open" ? quoteStage(q) !== "past" : quoteStage(q) === c.v); }).length;
+        return '<button class="chip ' + (ui.quoteStatusFilter === c.v ? "on" : "") + '" data-act="quote-status-filter" data-filter="' + c.v + '"' + (c.v === "past" ? ' style="margin-left:10px"' : "") + ">" + c.t + ' <span class="count">' + n + "</span></button>";
       }).join("") + "</div>" +
       '<div id="quote-table"></div>' +
       '<div class="count" id="quote-count" style="margin-top:8px"></div>';
@@ -3323,10 +3336,10 @@
         "<td>" + (q.status === "Approved" ? badge("Approved") : q.status === "Declined" ? badge("Out of Service") : badge("Draft")) + "</td>" +
         '<td class="right nowrap">' + actions + "</td></tr>";
     }).join("");
-    if (!list.length) rows = '<tr><td colspan="9" class="empty-row">No quotes match.</td></tr>';
+    if (!list.length) rows = '<tr><td colspan="9" class="empty-row">' + (ui.quoteStatusFilter === "past" ? "No past quotes match." : "Nothing waiting on approval or delivery.") + "</td></tr>";
     el("quote-table").innerHTML =
       '<div class="tablewrap"><table class="tbl"><thead><tr><th>Quote #</th><th>Customer</th><th>Category</th><th>Container size</th><th>Condition</th><th>Requested date</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>";
-    el("quote-count").textContent = "Showing " + list.length + " of " + state.quotes.filter(function (q) { return q.category === ui.quoteCatFilter; }).length;
+    el("quote-count").textContent = "Showing " + list.length + (ui.quoteStatusFilter === "past" ? " past quote" + (list.length === 1 ? "" : "s") : " open quote" + (list.length === 1 ? "" : "s"));
   }
 
   var CURRENT_QUOTE_EDIT_ID = null;
