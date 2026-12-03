@@ -1503,6 +1503,41 @@
           '<td class="right"><button class="btn sm ghost" data-act="inv-find-open" data-pool="' + h.pool + '" data-id="' + esc(c.id) + '">Open in list</button></td></tr>';
       }).join("") + "</tbody></table></div>" + (hits.length > 15 ? '<div class="muted" style="font-size:12px">Showing 15 of ' + hits.length + " \u2014 keep typing to narrow it down.</div>" : "");
   }
+  // Top-line fleet summary: containers by size and status. Click a number to filter the list below.
+  function fleetSummaryHtml() {
+    var all = state.containers;
+    if (!all.length) return "";
+    var STAT = ["Available", "Rented", "Maintenance", "Out of Service"];
+    var rows = all.map(function (c) { return { type: c.type || "", status: effStatus(c), rental: activeRentalOf(c.id) }; });
+    var statuses = STAT.filter(function (st) { return st === "Available" || st === "Rented" || rows.some(function (r) { return r.status === st; }); });
+    var sizes = TYPES.filter(function (t) { return rows.some(function (r) { return r.type === t; }); });
+    rows.forEach(function (r) { if (sizes.indexOf(r.type) === -1) sizes.push(r.type); });
+    function cell(list, size, status, strong) {
+      if (!list.length) return '<td class="num muted">\u2014</td>';
+      var on = (ui.fleetType || "") === (size === null ? "" : size) && ui.fleetFilter === (status === null ? "All" : status) && (size !== null || status !== null);
+      var sub = "";
+      if (status === "Rented") {
+        var rates = list.map(function (r) { return r.rental ? Number(r.rental.monthlyRate) || 0 : 0; }).filter(function (n) { return n > 0; });
+        if (rates.length) sub = "avg " + money(rates.reduce(function (a, b) { return a + b; }, 0) / rates.length, 0) + "/mo";
+      } else if (status === null) {
+        sub = Math.round(100 * list.filter(function (r) { return r.status === "Rented"; }).length / list.length) + "% rented";
+      }
+      return '<td class="num sales-cell' + (on ? " on" : "") + '" data-act="fleet-cell"' + (size !== null ? ' data-size="' + esc(size) + '"' : "") + (status !== null ? ' data-status="' + esc(status) + '"' : "") +
+        ' title="Show these containers below"' + (strong ? ' style="font-weight:650"' : "") + ">" + list.length + (sub ? '<div class="subline">' + sub + "</div>" : "") + "</td>";
+    }
+    var head = "<tr><th>Size</th>" + statuses.map(function (st) { return "<th>" + esc(st) + "</th>"; }).join("") + "<th>All</th></tr>";
+    var body = sizes.map(function (sz) {
+      var inSize = rows.filter(function (r) { return r.type === sz; });
+      return '<tr><td style="font-weight:600">' + esc(sz || "No size") + "</td>" +
+        statuses.map(function (st) { return cell(inSize.filter(function (r) { return r.status === st; }), sz, st, false); }).join("") +
+        cell(inSize, sz, null, true) + "</tr>";
+    }).join("");
+    var foot = '<tr style="background:rgba(0,0,0,.03)"><td style="font-weight:650">All sizes</td>' +
+      statuses.map(function (st) { return cell(rows.filter(function (r) { return r.status === st; }), null, st, true); }).join("") +
+      cell(rows, null, null, true) + "</tr>";
+    return '<div class="tablewrap" style="margin-bottom:6px"><table class="tbl"><thead>' + head + "</thead><tbody>" + body + foot + "</tbody></table></div>" +
+      '<div class="count" style="margin-bottom:16px">Rental fleet by size and status. Rented shows the average monthly rate. Click a number to list those containers below.</div>';
+  }
   function renderFleet(v) {
     v.innerHTML =
       '<div class="pagehead"><div><h2>Rental Inventory<span class="count">' + state.containers.length + ' units</span></h2>' +
@@ -1511,6 +1546,7 @@
       '<button class="btn" data-act="fleet-import">Import</button>' +
       '<button class="btn" data-act="labels-open" data-pool="fleet">Print QR Labels</button>' +
       '<button class="btn primary" data-act="fleet-add">+ Add container</button></div></div>' +
+      fleetSummaryHtml() +
       '<div class="toolbar">' +
       '<div class="search"><input class="in" id="fleet-search" placeholder="Search ID, location, customer…" value="' + esc(ui.fleetQ) + '"></div>' +
       '<select class="in" id="fleet-type" style="width:auto"><option value="">All types</option>' + opt(TYPES, ui.fleetType) + "</select></div>" +
@@ -6085,6 +6121,12 @@
     "driver-confirm-job": function (t) { driverConfirmJob(t.getAttribute("data-id")); },
     "fleet-import-run": fleetImportRun,
     "fleet-filter": function (t) { ui.fleetFilter = t.getAttribute("data-status"); render(); },
+    "fleet-cell": function (t) {
+      var size = t.hasAttribute("data-size") ? t.getAttribute("data-size") : "", status = t.hasAttribute("data-status") ? t.getAttribute("data-status") : "All";
+      if ((ui.fleetType || "") === size && ui.fleetFilter === status) { size = ""; status = "All"; } // clicking the active cell clears it
+      ui.fleetType = size; ui.fleetFilter = status;
+      render();
+    },
     "cust-add": function () { custModal(null); },
     "cust-edit": function (t) { custModal(customerById(t.getAttribute("data-id"))); },
     "cust-del": function (t) { custDel(t.getAttribute("data-id")); },
