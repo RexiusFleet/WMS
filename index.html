@@ -1239,13 +1239,14 @@
   var REPORT_COLS = [
     { key: "sold", label: "Containers sold", money: true, moneyLabel: "sales" },
     { key: "newRentals", label: "New rentals", money: false },
+    { key: "recurring", label: "On recurring rental", money: true, moneyLabel: "rent / mo", stock: true },
     { key: "returns", label: "Returns", money: false },
     { key: "hauls", label: "Contract hauls", money: true, moneyLabel: "billed" },
     { key: "purchased", label: "Containers purchased", money: true, moneyLabel: "cost" }
   ];
   // Every reportable event as { ym, date, who, container, detail, amount }
   function reportEvents() {
-    var ev = { sold: [], newRentals: [], returns: [], hauls: [], purchased: [] };
+    var ev = { sold: [], newRentals: [], recurring: [], returns: [], hauls: [], purchased: [] };
     function add(key, date, o) { var ym = monthKey(date); if (/^\d{4}-\d{2}$/.test(ym)) ev[key].push(Object.assign({ ym: ym, date: date }, o)); }
     state.salesinvoices.forEach(function (x) {
       var c = salesContainerById(x.containerId);
@@ -1266,6 +1267,15 @@
     });
     return ev;
   }
+  // Rentals on recurring billing in a month: delivered before the month began and not ended before it began.
+  function reportRecurring(ym) {
+    var first = ym + "-01";
+    return state.rentals.filter(function (r) { return r.startDate && r.startDate < first && (!r.endDate || r.endDate >= first); }).map(function (r) {
+      var c = containerById(r.containerId) || salesContainerById(r.containerId);
+      return { ym: ym, date: r.startDate, who: customerName(r.customerId), container: /^RN-/.test(r.containerId || "") ? "" : r.containerId,
+        detail: [c ? c.type : "", r.shipToAddress || "", r.endDate ? "ended " + fmtDate(r.endDate) : ""].filter(Boolean).join(" \u00b7 "), amount: Number(r.monthlyRate) || 0 };
+    });
+  }
   function renderReports(v) {
     var ev = reportEvents(), nowYm = nowMonth(), thisYear = nowYm.slice(0, 4);
     var years = {}; years[thisYear] = 1;
@@ -1283,17 +1293,25 @@
     }
     var body = months.map(function (ym) {
       return '<tr><td style="font-weight:600">' + esc(monthLabel(ym)) + "</td>" +
-        REPORT_COLS.map(function (col) { return cellFor(col, ev[col.key].filter(function (e) { return e.ym === ym; }), ym, false); }).join("") + "</tr>";
+        REPORT_COLS.map(function (col) { return cellFor(col, col.stock ? reportRecurring(ym) : ev[col.key].filter(function (e) { return e.ym === ym; }), ym, false); }).join("") + "</tr>";
     }).join("");
     var foot = '<tr style="background:rgba(0,0,0,.03)"><td style="font-weight:650">' + esc(yr) + " total</td>" +
-      REPORT_COLS.map(function (col) { return cellFor(col, ev[col.key].filter(function (e) { return e.ym.slice(0, 4) === yr; }), yr, true); }).join("") + "</tr>";
+      REPORT_COLS.map(function (col) {
+        if (col.stock) { // a running count, not something to add up: show the monthly average
+          var per = months.map(function (ym) { return reportRecurring(ym); });
+          var avgN = per.length ? per.reduce(function (a, l) { return a + l.length; }, 0) / per.length : 0;
+          var avgAmt = per.length ? per.reduce(function (a, l) { return a + l.reduce(function (x, e) { return x + e.amount; }, 0); }, 0) / per.length : 0;
+          return avgN ? '<td class="num" style="font-weight:650">avg ' + Math.round(avgN) + '<div class="subline">' + money(avgAmt, 0) + " / mo</div></td>" : '<td class="num muted">\u2014</td>';
+        }
+        return cellFor(col, ev[col.key].filter(function (e) { return e.ym.slice(0, 4) === yr; }), yr, true);
+      }).join("") + "</tr>";
     var detail = "";
     if (ui.reportSel) {
       var sel = ui.reportSel, col = REPORT_COLS.filter(function (c) { return c.key === sel.key; })[0];
-      var list = col ? ev[sel.key].filter(function (e) { return sel.ym.length === 4 ? e.ym.slice(0, 4) === sel.ym : e.ym === sel.ym; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }) : [];
+      var list = !col ? [] : (col.stock ? reportRecurring(sel.ym) : ev[sel.key].filter(function (e) { return sel.ym.length === 4 ? e.ym.slice(0, 4) === sel.ym : e.ym === sel.ym; })).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
       if (col && sel.ym.slice(0, 4) === yr) {
         detail = '<div class="pagehead" style="margin-top:24px"><div><h2>' + esc(col.label) + " \u2014 " + esc(sel.ym.length === 4 ? sel.ym : monthLabel(sel.ym)) + '<span class="count">' + list.length + '</span></h2></div><div><button class="btn sm" data-act="report-clear">Close list</button></div></div>' +
-          '<div class="tablewrap"><table class="tbl"><thead><tr><th>Date</th><th>' + (sel.key === "purchased" ? "Seller" : "Customer") + "</th><th>Container #</th><th>Details</th>" + (col.money ? "<th>Amount</th>" : "") + "</tr></thead><tbody>" +
+          '<div class="tablewrap"><table class="tbl"><thead><tr><th>' + (col.stock ? "Rented since" : "Date") + "</th><th>" + (sel.key === "purchased" ? "Seller" : "Customer") + "</th><th>Container #</th><th>Details</th>" + (col.money ? "<th>" + (col.stock ? "Rate / mo" : "Amount") + "</th>" : "") + "</tr></thead><tbody>" +
           list.map(function (e) {
             return '<tr><td class="num">' + esc(fmtDate(e.date)) + '</td><td style="font-weight:600">' + (esc(e.who) || "\u2014") + '</td><td class="cid">' + (esc(e.container) || "\u2014") + "</td><td>" + (esc(e.detail) || "\u2014") + "</td>" +
               (col.money ? '<td class="num money">' + money(e.amount, 0) + "</td>" : "") + "</tr>";
@@ -1304,7 +1322,7 @@
       '<div class="pagehead"><div><h2>Reports</h2><div class="sub">Month-by-month activity. Click any number to list what is behind it.</div></div>' +
       '<div class="fld" style="margin:0"><label>Year</label><select class="in" id="report-year">' + opt(yearList, yr) + "</select></div></div>" +
       '<div class="tablewrap"><table class="tbl"><thead><tr><th>Month</th>' + REPORT_COLS.map(function (c) { return "<th>" + esc(c.label) + "</th>"; }).join("") + "</tr></thead><tbody>" + body + foot + "</tbody></table></div>" +
-      '<div class="count" style="margin-top:8px">Sold = confirmed sales (including rentals bought by the customer). New rentals = by start date. Returns = rentals ended, not counting ones the customer bought. Contract hauls = by service date. Purchased = containers bought for sales inventory, by purchase date, at total cost.</div>' +
+      '<div class="count" style="margin-top:8px">Sold = confirmed sales (including rentals bought by the customer). New rentals = by start date. On recurring rental = rentals already out when the month began, with their combined monthly rent. Returns = rentals ended, not counting ones the customer bought. Contract hauls = by service date. Purchased = containers bought for sales inventory, by purchase date, at total cost.</div>' +
       detail;
   }
 
@@ -2707,8 +2725,6 @@
   }
   function renderHaulTable() {
     var list = haulList();
-    var totalShown = list.reduce(function (s, h) { return s + (Number(h.amount) || 0); }, 0);
-    var unbilledShown = list.filter(function (h) { return !h.billed; }).reduce(function (s, h) { return s + (Number(h.amount) || 0); }, 0);
 
     var poGroups = {}, poOrder = [], standalone = [];
     list.forEach(function (h) {
@@ -2738,10 +2754,6 @@
     standalone.forEach(function (h) { rows += haulRowHtml(h, false); });
     if (!list.length) rows = '<tr><td colspan="7" class="empty-row">No haul jobs match.</td></tr>';
     el("haul-table").innerHTML =
-      '<div class="kpis" style="margin-bottom:16px">' +
-      '<div class="kpi" style="--accent:#1e4d3a"><div class="lbl">Jobs shown</div><div class="val">' + list.length + "</div></div>" +
-      '<div class="kpi" style="--accent:#1f7a4d"><div class="lbl">Total shown</div><div class="val">' + moneyWhole(totalShown) + "</div></div>" +
-      '<div class="kpi" style="--accent:#946610"><div class="lbl">Unbilled shown</div><div class="val">' + moneyWhole(unbilledShown) + "</div></div></div>" +
       '<div class="tablewrap"><table class="tbl"><thead><tr><th>Customer</th><th>Service date</th><th>Route</th><th>Driver</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>";
     el("haul-count").textContent = "Showing " + list.length + " of " + state.hauls.length;
   }
