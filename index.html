@@ -28,6 +28,10 @@
   nav.tabs { display:flex; gap:6px; margin-top:14px; overflow-x:auto; }
   nav.tabs button { background:rgba(255,255,255,.12); border:0; border-top:3px solid transparent; color:#fff; padding:10px 20px 11px; cursor:pointer; font-size:14px; font-weight:600; border-radius:9px 9px 0 0; white-space:nowrap; font-family:var(--font); }
   nav.tabs button:hover { background:rgba(255,255,255,.24); }
+  .tbl td.sales-cell { cursor:pointer; }
+  .tbl tbody tr td.sales-cell:hover { background:var(--ok-bg); }
+  .tbl tbody tr td.sales-cell.on { background:var(--primary); color:#fff; }
+  .tbl tbody tr td.sales-cell.on .subline { color:#d6e8dc; }
   nav.subtabs { display:none; gap:4px; background:#fff; border-bottom:1px solid var(--line); padding:8px 20px; overflow-x:auto; }
   nav.subtabs button { background:transparent; border:1px solid transparent; color:var(--muted); padding:7px 14px; cursor:pointer; font-size:13.5px; font-weight:550; border-radius:8px; white-space:nowrap; font-family:var(--font); }
   nav.subtabs button:hover { color:var(--ink); background:rgba(0,0,0,.04); }
@@ -394,7 +398,7 @@
     billMonth: nowMonth(), billingExpandRentalId: null, billingCollapsed: {},
     collQ: "", collStageFilter: "open",
     haulQ: "", haulFilter: "all",
-    salesQ: "", salesFilter: "Available",
+    salesQ: "", salesFilter: "Available", salesSize: null, salesCond: null,
     quoteQ: "", quoteCatFilter: QUOTE_CATEGORIES.indexOf(lastNavSaved().quoteCat) !== -1 ? lastNavSaved().quoteCat : "Rental", quoteStatusFilter: "all",
     queueFilter: "all", dispatchViewMode: "month", dispatchRefDate: today(), dispatchDriverFilter: DRIVERS[0],
     salesBillQ: "", salesBillFilter: "all",
@@ -2610,7 +2614,10 @@
   function salesList() {
     var term = ui.salesQ.trim().toLowerCase();
     return state.salescontainers.filter(function (c) {
-      if (ui.salesFilter !== "all" && c.status !== ui.salesFilter) return false;
+      if (ui.salesFilter === "In stock") { if (c.status === "Sold") return false; }
+      else if (ui.salesFilter !== "all" && c.status !== ui.salesFilter) return false;
+      if (ui.salesSize !== null && (c.type || "") !== ui.salesSize) return false;
+      if (ui.salesCond !== null && (c.condition || "") !== ui.salesCond) return false;
       if (!term) return true;
       return [c.id, c.type, c.condition, c.color, c.location, c.seller].join(" ").toLowerCase().indexOf(term) !== -1;
     });
@@ -2623,9 +2630,13 @@
       salesSummaryHtml() +
       '<div class="toolbar"><div class="search"><input class="in" id="sales-search" placeholder="Search container #, size, condition, color, location…" value="' + esc(ui.salesQ) + '"></div></div>' +
       '<div class="chips" style="margin-bottom:14px">' +
-      ["all", "Available", "Reserved", "Sold"].map(function (s) {
+      ["all", "In stock", "Available", "Reserved", "Sold"].map(function (s) {
         return '<button class="chip ' + (ui.salesFilter === s ? "on" : "") + '" data-act="sales-filter" data-filter="' + s + '">' + (s === "all" ? "All" : s) + "</button>";
-      }).join("") + "</div>" +
+      }).join("") +
+      (ui.salesSize !== null || ui.salesCond !== null
+        ? '<button class="chip on" data-act="sales-cell-clear" title="Clear the size / condition filter" style="margin-left:10px">' +
+          esc([ui.salesSize !== null ? (ui.salesSize || "No size") : "", ui.salesCond !== null ? (ui.salesCond || "No condition") : ""].filter(Boolean).join(" \u00b7 ")) + " &nbsp;\u2715</button>"
+        : "") + "</div>" +
       '<div id="sales-table"></div>' +
       '<div class="count" id="sales-count" style="margin-top:8px"></div>';
     renderSalesTable();
@@ -2649,10 +2660,12 @@
       var costed = list.map(function (c) { return Number(c.bookValue) || 0; }).filter(function (n) { return n > 0; });
       return { n: list.length, avg: costed.length ? costed.reduce(function (a, b) { return a + b; }, 0) / costed.length : null };
     }
-    function cell(list, strong) {
+    function cell(list, strong, size, cond) {
       var x = stat(list);
       if (!x.n) return '<td class="num muted">\u2014</td>';
-      return '<td class="num"' + (strong ? ' style="font-weight:650"' : "") + ">" + x.n + '<div class="subline">' + (x.avg === null ? "no cost" : "avg " + money(x.avg, 0)) + "</div></td>";
+      var on = ui.salesSize === size && ui.salesCond === cond && (size !== null || cond !== null);
+      return '<td class="num sales-cell' + (on ? " on" : "") + '" data-act="sales-cell"' + (size !== null ? ' data-size="' + esc(size) + '"' : "") + (cond !== null ? ' data-cond="' + esc(cond) + '"' : "") +
+        ' title="Show these containers below"' + (strong ? ' style="font-weight:650"' : "") + ">" + x.n + '<div class="subline">' + (x.avg === null ? "no cost" : "avg " + money(x.avg, 0)) + "</div></td>";
     }
     function ordered(known, key) {
       var seen = known.filter(function (k) { return stock.some(function (c) { return (c[key] || "") === k; }); });
@@ -2665,14 +2678,14 @@
     var body = sizes.map(function (sz) {
       var inSize = stock.filter(function (c) { return (c.type || "") === sz; });
       return '<tr><td style="font-weight:600"><div style="display:flex;align-items:center;gap:12px">' + salesSizePhoto(sz) + "<span>" + esc(sz || "No size") + "</span></div></td>" +
-        conds.map(function (k) { return cell(inSize.filter(function (c) { return (c.condition || "") === k; })); }).join("") +
-        cell(inSize, true) + "</tr>";
+        conds.map(function (k) { return cell(inSize.filter(function (c) { return (c.condition || "") === k; }), false, sz, k); }).join("") +
+        cell(inSize, true, sz, null) + "</tr>";
     }).join("");
     var foot = '<tr style="background:rgba(0,0,0,.03)"><td style="font-weight:650">All sizes</td>' +
-      conds.map(function (k) { return cell(stock.filter(function (c) { return (c.condition || "") === k; }), true); }).join("") +
-      cell(stock, true) + "</tr>";
+      conds.map(function (k) { return cell(stock.filter(function (c) { return (c.condition || "") === k; }), true, null, k); }).join("") +
+      cell(stock, true, null, null) + "</tr>";
     return '<div class="tablewrap" style="margin-bottom:6px"><table class="tbl"><thead>' + head + "</thead><tbody>" + body + foot + "</tbody></table></div>" +
-      '<div class="count" style="margin-bottom:16px">In stock now (available + reserved): number of containers and average total cost, by size and condition.</div>';
+      '<div class="count" style="margin-bottom:16px">In stock now (available + reserved): number of containers and average total cost, by size and condition. Click a number to list those containers below.</div>';
   }
   function renderSalesTable() {
     var list = salesList();
@@ -5786,6 +5799,14 @@
     "sales-del": function (t) { salesDel(t.getAttribute("data-id")); },
     "sales-save": function (t) { salesSave(t.getAttribute("data-id")); },
     "sales-filter": function (t) { ui.salesFilter = t.getAttribute("data-filter"); render(); },
+    "sales-cell": function (t) {
+      var size = t.hasAttribute("data-size") ? t.getAttribute("data-size") : null, cond = t.hasAttribute("data-cond") ? t.getAttribute("data-cond") : null;
+      if (ui.salesSize === size && ui.salesCond === cond) { size = null; cond = null; } // clicking the active cell clears it
+      ui.salesSize = size; ui.salesCond = cond;
+      if (size !== null || cond !== null || ui.salesFilter === "Sold") ui.salesFilter = "In stock";
+      render();
+    },
+    "sales-cell-clear": function () { ui.salesSize = null; ui.salesCond = null; render(); },
     "quote-add": function () { if (!QF_NODE) NEW_QUOTE_CAT = sectionById(currentSectionId()).cat || "Rental"; quoteModal(null); },
     "quote-form-cancel": function () { quoteFormDone(); render(); },
     "quote-edit": function (t) { quoteModal(quoteById(t.getAttribute("data-id"))); },
