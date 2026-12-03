@@ -28,6 +28,10 @@
   nav.tabs { display:flex; gap:2px; margin-top:14px; overflow-x:auto; }
   nav.tabs button { background:transparent; border:0; color:#a8c6b3; padding:11px 16px; cursor:pointer; font-size:13.5px; font-weight:550; border-bottom:3px solid transparent; white-space:nowrap; font-family:var(--font); }
   nav.tabs button:hover { color:#fff; }
+  nav.subtabs { display:none; gap:4px; background:#fff; border-bottom:1px solid var(--line); padding:8px 20px; overflow-x:auto; }
+  nav.subtabs button { background:transparent; border:1px solid transparent; color:var(--muted); padding:7px 14px; cursor:pointer; font-size:13.5px; font-weight:550; border-radius:8px; white-space:nowrap; font-family:var(--font); }
+  nav.subtabs button:hover { color:var(--ink); background:rgba(0,0,0,.04); }
+  nav.subtabs button.on { color:#fff; background:var(--primary); }
   .sugg-item.fresh { border-color:#e5302a; box-shadow:0 0 0 3px rgba(229,48,42,.14); }
   .sugg-new { display:inline-block; background:#e5302a; color:#fff; font-size:11px; font-weight:700; padding:2px 8px; border-radius:10px; }
   .sugg-thumbs { display:flex; gap:8px; flex-wrap:wrap; }
@@ -256,20 +260,15 @@
       <div class="savenote" id="savenote"></div>
     </div>
     <nav class="tabs" id="tabs">
-      <button data-act="tab" data-tab="inventory">Inventory</button>
-      <button data-act="tab" data-tab="customers">Customers</button>
-      <button data-act="tab" data-tab="rentals">Rentals</button>
-      <button data-act="tab" data-tab="billing">Billing</button>
-      <button data-act="tab" data-tab="collections">Collections</button>
-      <button data-act="tab" data-tab="haul">Contract Haul</button>
-      <button data-act="tab" data-tab="new-quote">New Quote</button>
-      <button data-act="tab" data-tab="quotes">Quotes</button>
-      <button data-act="tab" data-tab="dispatch">Dispatch</button>
-      <button data-act="tab" data-tab="confirmations">Needs Confirmation</button>
-      <button data-act="tab" data-tab="rate-card">Rate Card</button>
-      <button data-act="tab" data-tab="suggestions">Suggestions</button>
+      <button data-act="section" data-section="sales">Sales</button>
+      <button data-act="section" data-section="rentals">Rentals</button>
+      <button data-act="section" data-section="haul">Contract Hauls</button>
+      <button data-act="section" data-section="dispatch">Dispatch</button>
+      <button data-act="section" data-section="confirmations">Needs Confirmation</button>
+      <button data-act="section" data-section="settings">Settings</button>
     </nav>
   </header>
+  <nav class="subtabs" id="subtabs"></nav>
   <main id="view"></main>
   <footer style="max-width:1260px;margin:0 auto;padding:0 20px 32px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:16px">
     <strong style="color:var(--ink)">Western Mobile Storage</strong> · A family company of Rexius ·
@@ -323,7 +322,62 @@
 
   /* ------------------------- state ------------------------- */
   var state = { containers: [], customers: [], rentals: [], invoices: [], collections: [], hauls: [], salescontainers: [], quotes: [], dispatchcards: [], profiles: [], salesinvoices: [], ratecards: [], suggestions: [] };
-  var VALID_TABS = ["inventory", "customers", "rentals", "billing", "collections", "haul", "new-quote", "quotes", "dispatch", "confirmations", "rate-card", "suggestions"];
+  var VALID_TABS = ["inventory", "customers", "rentals", "billing", "collections", "haul", "new-quote", "quotes", "dispatch", "confirmations", "rate-card", "suggestions", "sales-history"];
+  /* Top-line menu. Each section lists its second-row pages; "inventory" and "quotes" are shared pages
+     that show the sales or rental side depending on ui.invView / ui.quoteCatFilter. */
+  var SECTIONS = [
+    { id: "sales", label: "Sales", cat: "Sales", items: [
+      { tab: "inventory", view: "sales", label: "Inventory" },
+      { tab: "quotes", cat: "Sales", label: "Quotes" },
+      { tab: "sales-history", label: "Sales History" }] },
+    { id: "rentals", label: "Rentals", cat: "Rental", items: [
+      { tab: "inventory", view: "rental", label: "Rental Inventory" },
+      { tab: "quotes", cat: "Rental", label: "Quotes" },
+      { tab: "billing", label: "Billing" },
+      { tab: "collections", label: "Collections" },
+      { tab: "rentals", label: "Active Rentals" },
+      { tab: "customers", label: "Customers" }] },
+    { id: "haul", label: "Contract Hauls", cat: "Contract Haul", items: [
+      { tab: "haul", label: "Haul Jobs" },
+      { tab: "quotes", cat: "Contract Haul", label: "Quotes" }] },
+    { id: "dispatch", label: "Dispatch", items: [{ tab: "dispatch", label: "Dispatch" }] },
+    { id: "confirmations", label: "Needs Confirmation", items: [{ tab: "confirmations", label: "Needs Confirmation" }] },
+    { id: "settings", label: "Settings", items: [{ tab: "rate-card", label: "Rate Card" }] }
+  ];
+  var NEW_QUOTE_CAT = "Rental";
+  function sectionById(id) { return SECTIONS.filter(function (x) { return x.id === id; })[0] || SECTIONS[1]; }
+  function navItemActive(it) {
+    if (it.tab !== ui.tab) return false;
+    if (it.view && ui.invView !== it.view) return false;
+    if (it.cat && ui.quoteCatFilter !== it.cat) return false;
+    return true;
+  }
+  function currentSectionId() {
+    for (var i = 0; i < SECTIONS.length; i++) {
+      if (SECTIONS[i].items.some(navItemActive)) return SECTIONS[i].id;
+    }
+    return ui.section || "rentals"; // new quote / suggestions keep the section you came from
+  }
+  function navGo(it) {
+    if (ui.tab !== "suggestions") ui.prevTab = ui.tab;
+    if (it.tab !== ui.tab) ui.suggFresh = {};
+    ui.tab = it.tab;
+    if (it.view) ui.invView = it.view;
+    if (it.cat) ui.quoteCatFilter = it.cat;
+    navRemember();
+  }
+  function navRemember() {
+    ui.section = currentSectionId();
+    ui.sectionLast = ui.sectionLast || {};
+    sectionById(ui.section).items.forEach(function (it, i) { if (navItemActive(it)) ui.sectionLast[ui.section] = i; });
+    try {
+      window.localStorage.setItem("wms-tracker-last-tab", ui.tab);
+      window.localStorage.setItem("wms-tracker-last-nav", JSON.stringify({ invView: ui.invView, quoteCat: ui.quoteCatFilter, section: ui.section }));
+    } catch (e) {}
+  }
+  function lastNavSaved() {
+    try { return JSON.parse(window.localStorage.getItem("wms-tracker-last-nav") || "{}") || {}; } catch (e) { return {}; }
+  }
   function lastTabOrDefault() {
     try {
       var saved = window.localStorage.getItem("wms-tracker-last-tab");
@@ -333,14 +387,15 @@
   }
   var ui = {
     tab: lastTabOrDefault(),
-    fleetQ: "", fleetFilter: "All", fleetType: "", invView: "rental",
+    fleetQ: "", fleetFilter: "All", fleetType: "", invView: lastNavSaved().invView === "sales" ? "sales" : "rental",
+    section: lastNavSaved().section || "", sectionLast: {},
     custQ: "",
     rentalView: "active", rentalQ: "",
     billMonth: nowMonth(), billingExpandRentalId: null, billingCollapsed: {},
     collQ: "", collStageFilter: "open",
     haulQ: "", haulFilter: "all",
     salesQ: "", salesFilter: "Available",
-    quoteQ: "", quoteCatFilter: "all", quoteStatusFilter: "all",
+    quoteQ: "", quoteCatFilter: QUOTE_CATEGORIES.indexOf(lastNavSaved().quoteCat) !== -1 ? lastNavSaved().quoteCat : "Rental", quoteStatusFilter: "all",
     queueFilter: "all", dispatchViewMode: "month", dispatchRefDate: today(), dispatchDriverFilter: DRIVERS[0],
     salesBillQ: "", salesBillFilter: "all",
     completedJobsQ: "", completedJobsCatFilter: "all"
@@ -698,13 +753,18 @@
     if (AUTH.state === "logged-in") {
       var roleTag = AUTH.role === "driver" ? " — driver" + (AUTH.driverName ? " (" + esc(AUTH.driverName) + ")" : "") : "";
       var nq = AUTH.role === "driver" ? "" : '<button class="btn sm" style="background:#fff;color:var(--primary);border-color:#fff;font-weight:650;margin-right:14px" data-act="tab" data-tab="new-quote">+ New Quote</button>';
-      bar.innerHTML = nq + "Signed in as " + esc(AUTH.email) + roleTag + "&nbsp;&nbsp;·&nbsp;&nbsp;" +
+      var ns = ui.tab === "suggestions" ? 0 : suggUnreadCount();
+      var sg = AUTH.role === "driver" ? "" : '<button class="btn sm ghost" style="color:#fff;border-color:rgba(255,255,255,.45);margin-right:14px' + (ui.tab === "suggestions" ? ";background:rgba(255,255,255,.18)" : "") + '" data-act="tab" data-tab="suggestions" title="' + (ns ? ns + " suggestion" + (ns === 1 ? "" : "s") + " with new activity" : "Share an idea or report a problem") + '">Suggestions' + (ns ? ' <span class="tab-badge">' + ns + "</span>" : "") + "</button>";
+      bar.innerHTML = nq + sg + "Signed in as " + esc(AUTH.email) + roleTag + "&nbsp;&nbsp;·&nbsp;&nbsp;" +
         '<button class="btn sm ghost" style="color:#fff;border-color:rgba(255,255,255,.45)" data-act="auth-signout">Sign out</button>';
     } else {
       bar.textContent = AUTH.state === "not-configured" ? "Supabase isn't connected yet — see instructions below." : "";
     }
     var tabs = el("tabs");
-    if (tabs) tabs.style.display = (AUTH.state === "logged-in" && AUTH.role !== "driver") ? "flex" : "none";
+    var showNav = AUTH.state === "logged-in" && AUTH.role !== "driver";
+    if (tabs) tabs.style.display = showNav ? "flex" : "none";
+    var sub = el("subtabs");
+    if (sub && !showNav) sub.style.display = "none";
   }
 
   function renderSetupScreen() {
@@ -1023,19 +1083,26 @@
     }
     checkSalesHolds();
     var mainEl = el("view"); if (mainEl) mainEl.classList.toggle("wide", ui.tab === "dispatch");
+    if (QUOTE_CATEGORIES.indexOf(ui.quoteCatFilter) === -1) ui.quoteCatFilter = "Rental";
+    var secId = currentSectionId(); ui.section = secId;
     Array.prototype.forEach.call(document.querySelectorAll("#tabs button"), function (b) {
-      if (b.getAttribute("data-tab") === "confirmations") {
+      if (b.getAttribute("data-section") === "confirmations") {
         var nc = dispatchCardsNeedingConfirmation().length, npd = dispatchCardsPastDue().length;
         b.innerHTML = "Needs Confirmation" + ((nc + npd) ? ' <span class="tab-badge">' + (nc + npd) + "</span>" : "");
         b.title = (nc + npd) ? (nc + " to confirm \u00b7 " + npd + " past due") : "";
       }
-      if (b.getAttribute("data-tab") === "suggestions") {
-        var ns = ui.tab === "suggestions" ? 0 : suggUnreadCount();
-        b.innerHTML = "Suggestions" + (ns ? ' <span class="tab-badge">' + ns + "</span>" : "");
-        b.title = ns ? ns + " suggestion" + (ns === 1 ? "" : "s") + " with new activity" : "";
-      }
-      b.classList.toggle("on", b.getAttribute("data-tab") === ui.tab);
+      b.classList.toggle("on", b.getAttribute("data-section") === secId);
     });
+    var subEl = el("subtabs");
+    if (subEl) {
+      var sec = sectionById(secId);
+      var showSub = AUTH.state === "logged-in" && (sec.items.length > 1 || secId === "settings");
+      subEl.style.display = showSub ? "flex" : "none";
+      subEl.innerHTML = showSub ? sec.items.map(function (it, i) {
+        return '<button class="' + (navItemActive(it) ? "on" : "") + '" data-act="subtab" data-section="' + sec.id + '" data-i="' + i + '">' + esc(it.label) + "</button>";
+      }).join("") : "";
+    }
+    renderAuthBar();
 
     var empty = state.containers.length === 0 && state.customers.length === 0;
     var v = el("view");
@@ -1063,6 +1130,7 @@
     else if (ui.tab === "confirmations") renderConfirmations(v);
     else if (ui.tab === "suggestions") renderSuggestions(v);
     else if (ui.tab === "rate-card") renderRateCard(v);
+    else if (ui.tab === "sales-history") renderSalesBilling(v);
 
   }
   function render() {
@@ -1121,10 +1189,7 @@
     var sales = ui.invView === "sales";
     v.innerHTML =
       '<div class="card" style="padding:12px 14px;margin-bottom:14px"><div class="search"><input class="in" id="inv-find" placeholder="Find any container by number \u2014 searches rental fleet and sales inventory" value="' + esc(ui.invFind || "") + '" autocomplete="off"></div><div id="inv-find-results"></div></div>' +
-      '<div class="chips" style="margin-bottom:14px">' +
-      '<button class="chip ' + (!sales ? "on" : "") + '" data-act="inv-view" data-view="rental">Rental fleet <span class="count">' + state.containers.length + '</span></button>' +
-      '<button class="chip ' + (sales ? "on" : "") + '" data-act="inv-view" data-view="sales">Sales fleet <span class="count">' + state.salescontainers.filter(function (c) { return c.status !== "Sold"; }).length + '</span></button>' +
-      '</div><div id="inv-body"></div>';
+      '<div id="inv-body"></div>';
     renderInvFind();
     if (sales) renderSalesInv(el("inv-body")); else renderFleet(el("inv-body"));
   }
@@ -1161,7 +1226,7 @@
   }
   function renderFleet(v) {
     v.innerHTML =
-      '<div class="pagehead"><div><h2>Fleet<span class="count">' + state.containers.length + ' units</span></h2>' +
+      '<div class="pagehead"><div><h2>Rental Inventory<span class="count">' + state.containers.length + ' units</span></h2>' +
       '<div class="sub">Every container tracked, and where it stands</div></div>' +
       '<div style="display:flex;gap:8px">' +
       '<button class="btn" data-act="fleet-import">Import</button>' +
@@ -2393,7 +2458,7 @@
   }
   function renderSalesBilling(v) {
     v.innerHTML =
-      '<div class="pagehead"><div><h2>Sales Billing<span class="count">' + state.salesinvoices.length + '</span></h2><div class="sub">Confirmed container sales, ready to invoice</div></div></div>' +
+      '<div class="pagehead"><div><h2>Sales History<span class="count">' + state.salesinvoices.length + '</span></h2><div class="sub">Every confirmed container sale, and whether it has been billed</div></div></div>' +
       '<div class="toolbar"><div class="search"><input class="in" id="sales-bill-search" placeholder="Search customer or container…" value="' + esc(ui.salesBillQ) + '"></div></div>' +
       '<div class="chips" style="margin-bottom:14px">' +
       ["all", "unbilled", "billed"].map(function (s) {
@@ -2726,13 +2791,9 @@
   }
   function renderQuotes(v) {
     v.innerHTML =
-      '<div class="pagehead"><div><h2>Quotes<span class="count">' + state.quotes.length + '</span></h2><div class="sub">Searchable quote history across all three job categories</div></div>' +
+      '<div class="pagehead"><div><h2>' + esc(ui.quoteCatFilter) + ' Quotes<span class="count">' + state.quotes.filter(function (q) { return q.category === ui.quoteCatFilter; }).length + '</span></h2><div class="sub">Searchable ' + esc(ui.quoteCatFilter.toLowerCase()) + ' quote history</div></div>' +
       '<button class="btn primary" data-act="quote-add">+ New quote</button></div>' +
       '<div class="toolbar"><div class="search"><input class="in" id="quote-search" placeholder="Search quote #, customer, PO, address…" value="' + esc(ui.quoteQ) + '"></div></div>' +
-      '<div class="chips" style="margin-bottom:8px">' +
-      ["all"].concat(QUOTE_CATEGORIES).map(function (c) {
-        return '<button class="chip ' + (ui.quoteCatFilter === c ? "on" : "") + '" data-act="quote-cat-filter" data-filter="' + c + '">' + (c === "all" ? "All categories" : c) + "</button>";
-      }).join("") + "</div>" +
       '<div class="chips" style="margin-bottom:14px">' +
       ["all"].concat(QUOTE_STATUSES).map(function (s) {
         return '<button class="chip ' + (ui.quoteStatusFilter === s ? "on" : "") + '" data-act="quote-status-filter" data-filter="' + s + '">' + (s === "all" ? "All statuses" : s) + "</button>";
@@ -2775,7 +2836,7 @@
     if (!list.length) rows = '<tr><td colspan="9" class="empty-row">No quotes match.</td></tr>';
     el("quote-table").innerHTML =
       '<div class="tablewrap"><table class="tbl"><thead><tr><th>Quote #</th><th>Customer</th><th>Category</th><th>Container size</th><th>Condition</th><th>Requested date</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>";
-    el("quote-count").textContent = "Showing " + list.length + " of " + state.quotes.length;
+    el("quote-count").textContent = "Showing " + list.length + " of " + state.quotes.filter(function (q) { return q.category === ui.quoteCatFilter; }).length;
   }
 
   var CURRENT_QUOTE_EDIT_ID = null;
@@ -2844,7 +2905,7 @@
     if (!editing) { QUOTE_LINE_ITEMS = []; QUOTE_LINE_ITEM_EDIT_INDEX = null; QUOTE_CONTACTS = []; }
     else { QUOTE_CONTACTS = (editing.contacts || []).slice(); }
     var q = editing || {
-      id: "", quoteNumber: nextQuoteNumber(), category: "Rental", customerId: "", customerName: "", status: "Draft",
+      id: "", quoteNumber: nextQuoteNumber(), category: NEW_QUOTE_CAT || "Rental", customerId: "", customerName: "", status: "Draft",
       createdDate: today(), approvedDate: null, notes: "",
       containerType: TYPES[0], monthlyRate: "", serviceFee: "",
       salesContainerId: "", salePrice: "",
@@ -2970,7 +3031,7 @@
       if (buildOnly) return;
       QF_NODE = null;
       ui.tab = "new-quote";
-      try { window.localStorage.setItem("wms-tracker-last-tab", ui.tab); } catch (e) {}
+      navRemember();
       closeModal(); render();
       return;
     }
@@ -2981,11 +3042,13 @@
     renderQuoteContactsList();
     updateSalesSpecMatchInfo();
   }
-  function quoteFormDone() {
+  function quoteFormDone(cat) {
     closeModal();
     QF_NODE = null; QF_PARTS = null;
+    if (!cat) cat = sectionById(ui.section).cat;
     ui.tab = "quotes";
-    try { window.localStorage.setItem("wms-tracker-last-tab", ui.tab); } catch (e) {}
+    if (QUOTE_CATEGORIES.indexOf(cat) !== -1) ui.quoteCatFilter = cat;
+    navRemember();
   }
   function renderNewQuote(v) {
     var fresh = false;
@@ -3817,10 +3880,10 @@
       lastNumber = newObj.quoteNumber;
     });
     QUOTE_LINE_ITEMS = [];
-    quoteFormDone();
+    quoteFormDone(category);
     if (autoApprove) {
       ui.tab = "dispatch";
-      try { window.localStorage.setItem("wms-tracker-last-tab", ui.tab); } catch (e) {}
+      navRemember();
     }
     if (autoApprove) {
       var onCalendar = scheduledCount, inQueue = createdCount - scheduledCount;
@@ -4020,7 +4083,6 @@
       '<div id="sugg-list"></div>';
     renderSuggestionList();
     renderAuthBar();
-    var tb = document.querySelector('#tabs [data-tab="suggestions"] .tab-badge'); if (tb) tb.remove();
   }
   function suggVisible() {
     var f = ui.suggFilter || "Open";
@@ -5529,10 +5591,21 @@
     "sugg-filter": function (t) { ui.suggFilter = t.getAttribute("data-filter"); render(); },
     "sugg-del": function (t) { suggDelete(t.getAttribute("data-id")); },
     "tab": function (t) {
-      if (ui.tab !== "suggestions") ui.prevTab = ui.tab;
-      if (t.getAttribute("data-tab") !== ui.tab) ui.suggFresh = {};
-      ui.tab = t.getAttribute("data-tab");
-      try { window.localStorage.setItem("wms-tracker-last-tab", ui.tab); } catch (e) {}
+      var to = t.getAttribute("data-tab");
+      if (to === "new-quote" && !QF_NODE) NEW_QUOTE_CAT = sectionById(currentSectionId()).cat || "Rental";
+      var it = { tab: to };
+      if (to === "inventory") it.view = "rental";
+      navGo(it);
+      closeModal(); render();
+    },
+    "section": function (t) {
+      var sec = sectionById(t.getAttribute("data-section"));
+      navGo(sec.items[(ui.sectionLast || {})[sec.id] || 0] || sec.items[0]);
+      closeModal(); render();
+    },
+    "subtab": function (t) {
+      var sec = sectionById(t.getAttribute("data-section"));
+      navGo(sec.items[Number(t.getAttribute("data-i"))] || sec.items[0]);
       closeModal(); render();
     },
     "load-sample": loadRealData,
@@ -5644,7 +5717,7 @@
     "sales-bill-filter": function (t) { ui.salesBillFilter = t.getAttribute("data-filter"); render(); },
     "inv-find-open": function (t) {
       var pool = t.getAttribute("data-pool"), id = t.getAttribute("data-id");
-      ui.invView = pool === "sales" ? "sales" : "rental";
+      ui.invView = pool === "sales" ? "sales" : "rental"; navRemember();
       if (pool === "sales") { ui.salesQ = id; ui.salesFilter = "all"; } else { ui.fleetQ = id; ui.fleetFilter = "All"; ui.fleetType = ""; }
       render();
     },
@@ -5657,7 +5730,7 @@
     "sales-del": function (t) { salesDel(t.getAttribute("data-id")); },
     "sales-save": function (t) { salesSave(t.getAttribute("data-id")); },
     "sales-filter": function (t) { ui.salesFilter = t.getAttribute("data-filter"); render(); },
-    "quote-add": function () { quoteModal(null); },
+    "quote-add": function () { if (!QF_NODE) NEW_QUOTE_CAT = sectionById(currentSectionId()).cat || "Rental"; quoteModal(null); },
     "quote-form-cancel": function () { quoteFormDone(); render(); },
     "quote-edit": function (t) { quoteModal(quoteById(t.getAttribute("data-id"))); },
     "quote-approve": function (t) { quoteApprove(t.getAttribute("data-id")); },
