@@ -2609,6 +2609,7 @@
       '<div class="pagehead"><div><h2>Sales Inventory<span class="count">' + state.salescontainers.filter(function (c) { return c.status !== "Sold"; }).length + '</span></h2><div class="sub">Containers for outright sale — separate from the rental fleet</div></div>' +
       '<div style="display:flex;gap:8px"><button class="btn" data-act="labels-open" data-pool="sales">Print QR Labels</button>' +
       '<button class="btn primary" data-act="sales-add">+ Add sales container</button></div></div>' +
+      salesSummaryHtml() +
       '<div class="toolbar"><div class="search"><input class="in" id="sales-search" placeholder="Search container #, size, condition, color, location…" value="' + esc(ui.salesQ) + '"></div></div>' +
       '<div class="chips" style="margin-bottom:14px">' +
       ["all", "Available", "Reserved", "Sold"].map(function (s) {
@@ -2617,6 +2618,39 @@
       '<div id="sales-table"></div>' +
       '<div class="count" id="sales-count" style="margin-top:8px"></div>';
     renderSalesTable();
+  }
+  // Top-line stock summary: unsold containers by size and condition, with average total cost.
+  function salesSummaryHtml() {
+    var stock = state.salescontainers.filter(function (c) { return c.status !== "Sold"; });
+    if (!stock.length) return "";
+    function stat(list) {
+      var costed = list.map(function (c) { return Number(c.bookValue) || 0; }).filter(function (n) { return n > 0; });
+      return { n: list.length, avg: costed.length ? costed.reduce(function (a, b) { return a + b; }, 0) / costed.length : null };
+    }
+    function cell(list, strong) {
+      var x = stat(list);
+      if (!x.n) return '<td class="num muted">\u2014</td>';
+      return '<td class="num"' + (strong ? ' style="font-weight:650"' : "") + ">" + x.n + '<div class="subline">' + (x.avg === null ? "no cost" : "avg " + money(x.avg, 0)) + "</div></td>";
+    }
+    function ordered(known, key) {
+      var seen = known.filter(function (k) { return stock.some(function (c) { return (c[key] || "") === k; }); });
+      stock.forEach(function (c) { var k = c[key] || ""; if (seen.indexOf(k) === -1) seen.push(k); });
+      return seen;
+    }
+    var sizes = ordered(TYPES, "type");
+    var conds = ordered(SALES_CONDITION_OPTS.map(function (o) { return o.v; }), "condition");
+    var head = "<tr><th>Size</th>" + conds.map(function (k) { return "<th>" + esc(k || "No condition") + "</th>"; }).join("") + "<th>All conditions</th></tr>";
+    var body = sizes.map(function (sz) {
+      var inSize = stock.filter(function (c) { return (c.type || "") === sz; });
+      return '<tr><td style="font-weight:600">' + esc(sz || "No size") + "</td>" +
+        conds.map(function (k) { return cell(inSize.filter(function (c) { return (c.condition || "") === k; })); }).join("") +
+        cell(inSize, true) + "</tr>";
+    }).join("");
+    var foot = '<tr style="background:rgba(0,0,0,.03)"><td style="font-weight:650">All sizes</td>' +
+      conds.map(function (k) { return cell(stock.filter(function (c) { return (c.condition || "") === k; }), true); }).join("") +
+      cell(stock, true) + "</tr>";
+    return '<div class="tablewrap" style="margin-bottom:6px"><table class="tbl"><thead>' + head + "</thead><tbody>" + body + foot + "</tbody></table></div>" +
+      '<div class="count" style="margin-bottom:16px">In stock now (available + reserved): number of containers and average total cost, by size and condition.</div>';
   }
   function renderSalesTable() {
     var list = salesList();
