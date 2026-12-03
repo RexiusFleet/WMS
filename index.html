@@ -1258,7 +1258,12 @@
       if (!k || seen[k] || invNorm(r.containerId).indexOf(term) === -1) return;
       seen[k] = 1; hits.push({ pool: "record", id: r.containerId, c: null });
     });
-    if (!hits.length) { box.innerHTML = '<div class="card" style="padding:16px 18px"><strong>No container matching \u201c' + esc(ui.lookupQ) + '\u201d.</strong><div class="muted" style="margin-top:4px">It is not in the rental fleet, sales inventory, sold containers or any rental record.</div></div>'; return; }
+    if (!hits.length) { box.innerHTML = '<div class="card" style="padding:16px 18px"><strong>No container matching \u201c' + esc(ui.lookupQ) + '\u201d.</strong><div class="muted" style="margin-top:4px">It is not in the rental fleet, sales inventory, sold containers or any rental record.</div>' +
+      '<div style="margin-top:14px;font-weight:600">Add \u201c' + esc(String(ui.lookupQ).trim()) + '\u201d as:</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' +
+      '<button class="btn primary" data-act="lookup-add" data-kind="rental-yard">Rental container \u2014 in inventory</button>' +
+      '<button class="btn primary" data-act="lookup-add" data-kind="rental-out">Rental container \u2014 currently rented</button>' +
+      '<button class="btn" data-act="lookup-add" data-kind="sales">Sales container</button></div></div>'; return; }
     var exact = hits.filter(function (h) { return invNorm(h.id) === term; });
     if (exact.length) hits = exact.concat(hits.filter(function (h) { return invNorm(h.id) !== term; }));
     box.innerHTML = hits.slice(0, 12).map(containerSearchCard).join("") +
@@ -1315,6 +1320,65 @@
     return '<div class="card" style="padding:16px 18px;margin-bottom:12px">' +
       '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span class="cid" style="font-size:18px">' + esc(id) + '</span><span class="badge ' + kindClass + '">' + kind + "</span></div>" +
       '<div style="font-size:16px;font-weight:650;margin:8px 0 6px">' + verdict + "</div>" + lines + "</div>";
+  }
+  /* Add a container straight from Container Search when the number isn't on file. */
+  function lookupAdd(kind) {
+    var id = String(ui.lookupQ || "").trim();
+    if (kind === "sales") { salesModal(null); if (el("sc-id")) el("sc-id").value = id; return; }
+    if (kind === "rental-yard") { fleetModal(null); if (el("f-id")) el("f-id").value = id; return; }
+    rentedContainerModal(id);
+  }
+  // A rental container that is already out with a customer: adds the container and its active rental together.
+  function rentedContainerModal(id) {
+    openModal("Add a container that is currently rented",
+      '<div class="fld"><label>Container ID</label><input class="in mono" id="ar-id" value="' + esc(id || "") + '"></div>' +
+      '<div class="row2"><div class="fld"><label>Type</label><select class="in" id="ar-type">' + opt(TYPES, TYPES[0]) + "</select></div>" +
+      '<div class="fld"><label>Grade</label><select class="in" id="ar-grade">' + opt(GRADES, GRADES[1]) + "</select></div></div>" +
+      '<div class="fld"><label>Customer</label>' +
+      '<div class="combo-wrap"><input class="in" id="r-cust-search" autocomplete="off" placeholder="Search customer name or account #\u2026">' +
+      '<input type="hidden" id="r-cust"><div class="combo-list" id="r-cust-list"></div></div>' +
+      '<button type="button" class="btn sm ghost" style="margin-top:6px" data-act="rental-newcust-toggle">+ Add new customer</button>' +
+      '<div class="quickadd" id="r-newcust" style="display:none">' +
+      '<input class="in" id="r-newcust-name" placeholder="Business / customer name">' +
+      '<input class="in mono" id="r-newcust-account" placeholder="Account # (optional)">' +
+      '<input class="in" id="r-newcust-phone" placeholder="Phone (optional)">' +
+      '<button type="button" class="btn sm primary" data-act="rental-newcust-create">Create &amp; select</button>' +
+      "</div></div>" +
+      '<div class="fld"><label>Where it is (delivery address)</label><div class="combo-wrap"><input class="in addr-input" id="ar-shipto"><div class="combo-list" id="ar-shipto-list"></div></div></div>' +
+      '<div class="row2"><div class="fld"><label>Monthly rate ($)</label><input class="in mono" id="ar-rate" type="number" min="0"></div>' +
+      '<div class="fld"><label>Service fee ($)</label><input class="in mono" id="ar-fee" type="number" min="0" placeholder="0"></div></div>' +
+      '<div class="row2"><div class="fld"><label>PO number (optional)</label><input class="in" id="ar-po"></div>' +
+      '<div class="fld"><label>Rental # (optional)</label><input class="in" id="ar-rentalnum"></div></div>' +
+      '<div class="fld"><label>Rented since (delivery date)</label><input class="in" id="ar-start" type="date" max="' + today() + '" value="' + today() + '"></div>' +
+      '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px;margin-top:4px"><input type="checkbox" id="ar-recurring" checked> Already on monthly recurring billing</label>' +
+      '<div class="muted" style="font-size:12px;margin-top:6px">Leave the box ticked if this customer is already being billed every month for it. Untick it to send the rental through the normal new-rental billing steps. Notes and other details can be edited afterwards from the inventory and rentals lists.</div>',
+      '<button class="btn" data-act="modal-close">Cancel</button>' +
+      '<button class="btn primary" data-act="lookup-add-rented-save">Add container and rental</button>');
+  }
+  function rentedContainerSave() {
+    var id = el("ar-id").value.trim(), cust = el("r-cust").value, rate = Number(el("ar-rate").value);
+    var start = el("ar-start").value || today();
+    if (!id) return flash("Container ID is required", true);
+    var low = id.toLowerCase();
+    if (state.containers.some(function (c) { return String(c.id).toLowerCase() === low; })) return flash("That container ID is already in the rental fleet", true);
+    if (state.salescontainers.some(function (c) { return String(c.id).toLowerCase() === low; })) return flash("That container ID is already on the sales list", true);
+    if (!cust) return flash("Pick the customer who has it (or add a new one)", true);
+    if (!el("ar-shipto").value.trim()) return flash("Enter where the container is", true);
+    if (!(rate > 0)) return flash("Enter the monthly rate", true);
+    if (start > today()) return flash("Rented-since date can\u2019t be in the future", true);
+    var onRecurring = el("ar-recurring").checked;
+    var rentalNum = el("ar-rentalnum").value.trim(), shipTo = el("ar-shipto").value.trim();
+    state.containers.unshift({ id: id, type: el("ar-type").value, grade: el("ar-grade").value, location: shipTo, status: "Available", notes: "", rentalNumber: rentalNum });
+    state.rentals.unshift({
+      id: uid(), containerId: id, customerId: cust, monthlyRate: rate,
+      startDate: start, endDate: null,
+      serviceFee: Number(el("ar-fee").value) || 0,
+      poNumber: el("ar-po").value.trim(), rentalNumber: rentalNum,
+      shipToAddress: shipTo, driver: "", notes: "", addedToRecurring: onRecurring
+    });
+    closeModal();
+    flash("Added " + id + " \u2014 rented to " + customerName(cust));
+    commit();
   }
   function renderInvFind() {
     var box = el("inv-find-results");
@@ -5951,6 +6015,8 @@
     "rental-newcust-create": function () { rentalNewCustomerCreate(); },
     "rental-schedule-return": function (t) { rentalScheduleReturnModal(t.getAttribute("data-id")); },
     "rental-schedule-return-confirm": function (t) { rentalScheduleReturnConfirm(t.getAttribute("data-id")); },
+    "lookup-add": function (t) { lookupAdd(t.getAttribute("data-kind")); },
+    "lookup-add-rented-save": function () { rentedContainerSave(); },
     "rental-purchase": function (t) { rentalPurchaseModal(t.getAttribute("data-id")); },
     "rental-purchase-confirm": function (t) { rentalPurchaseConfirm(t.getAttribute("data-id")); },
     "rental-view": function (t) { ui.rentalView = t.getAttribute("data-view"); render(); },
