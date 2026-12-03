@@ -25,9 +25,9 @@
   .logo { width:40px; height:34px; border-radius:6px; background:var(--stripe); display:flex; align-items:center; justify-content:center; color:var(--primary); font-weight:800; font-family:var(--mono); font-size:12px; letter-spacing:-0.5px; }
   .brand h1 { font-size:17px; margin:0; letter-spacing:.2px; font-weight:650; }
   .brand p { margin:0; font-size:11.5px; color:#b7d2c1; letter-spacing:.4px; text-transform:uppercase; }
-  nav.tabs { display:flex; gap:2px; margin-top:14px; overflow-x:auto; }
-  nav.tabs button { background:transparent; border:0; color:#a8c6b3; padding:11px 16px; cursor:pointer; font-size:13.5px; font-weight:550; border-bottom:3px solid transparent; white-space:nowrap; font-family:var(--font); }
-  nav.tabs button:hover { color:#fff; }
+  nav.tabs { display:flex; gap:6px; margin-top:14px; overflow-x:auto; }
+  nav.tabs button { background:rgba(255,255,255,.12); border:0; border-top:3px solid transparent; color:#fff; padding:10px 20px 11px; cursor:pointer; font-size:14px; font-weight:600; border-radius:9px 9px 0 0; white-space:nowrap; font-family:var(--font); }
+  nav.tabs button:hover { background:rgba(255,255,255,.24); }
   nav.subtabs { display:none; gap:4px; background:#fff; border-bottom:1px solid var(--line); padding:8px 20px; overflow-x:auto; }
   nav.subtabs button { background:transparent; border:1px solid transparent; color:var(--muted); padding:7px 14px; cursor:pointer; font-size:13.5px; font-weight:550; border-radius:8px; white-space:nowrap; font-family:var(--font); }
   nav.subtabs button:hover { color:var(--ink); background:rgba(0,0,0,.04); }
@@ -47,7 +47,7 @@
   .sugg-meta { font-size:12px; color:var(--muted); }
   .sugg-text { white-space:pre-wrap; font-size:14px; }
   .tab-badge { display:inline-block; min-width:19px; height:19px; line-height:19px; padding:0 6px; margin-left:6px; border-radius:10px; background:#e5302a; color:#fff; font-size:11.5px; font-weight:700; text-align:center; box-shadow:0 0 0 2px rgba(229,48,42,.25); }
-  nav.tabs button.on { color:#fff; border-bottom-color:var(--stripe); }
+  nav.tabs button.on, nav.tabs button.on:hover { background:#fff; color:var(--primary); font-weight:700; border-top-color:var(--stripe); }
 
   main { max-width:1260px; margin:0 auto; padding:22px 20px 60px; }
   .pagehead { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; flex-wrap:wrap; }
