@@ -363,8 +363,8 @@
       var rentals = Object.assign({}, byId.rentals, { items: byId.rentals.items.filter(function (it) { return it.tab !== "billing"; }) });
       list = [
         { id: "billing", label: "Billing", cat: "Rental", items: [{ tab: "billing", label: "Billing" }] },
-        byId.haul, byId.sales, rentals, byId.dispatch, byId.confirmations, byId.settings
-      ];
+        byId.haul, byId.sales, rentals
+      ]; // Dispatch, Needs Confirmation and Settings are hidden in the billing view
     }
     NAV_CACHE = { key: key, list: list };
     return list;
@@ -1119,6 +1119,7 @@
       TAB_WAS_SAVED = true; // first visit on this browser: billing-view people start on Billing
       if (navSections()[0].id === "billing") ui.tab = "billing";
     }
+    if (navSections()[0].id === "billing" && ["dispatch", "confirmations", "rate-card"].indexOf(ui.tab) !== -1) ui.tab = "billing"; // pages hidden in the billing view
     var secId = currentSectionId(); ui.section = secId;
     var tabsEl = el("tabs");
     if (tabsEl) {
