@@ -2949,20 +2949,23 @@
         '<td style="font-weight:600">' + esc(type) + "</td>" +
         '<td class="num"><input class="in mono" id="rc-rate-' + idx + '" type="number" min="0" value="' + esc(r ? r.monthlyRate : "") + '" style="width:130px"></td>' +
         '<td class="num"><input class="in mono" id="rc-fee-' + idx + '" type="number" min="0" value="' + esc(r ? r.serviceFee : "") + '" style="width:130px"></td>' +
+        '<td class="num"><input class="in mono" id="rc-repl-' + idx + '" type="number" min="0" value="' + esc(r && r.replacementCost != null ? r.replacementCost : "") + '" style="width:130px"></td>' +
         '<td class="right"><button class="btn sm primary" data-act="ratecard-save" data-type="' + esc(type) + '" data-idx="' + idx + '">Save</button></td></tr>';
     }).join("");
     v.innerHTML =
-      '<div class="pagehead"><div><h2>Rate Card</h2><div class="sub">Standard monthly rate and service fee per container size — auto-fills new Rental quotes (still editable per quote)</div></div></div>' +
-      '<div class="tablewrap"><table class="tbl"><thead><tr><th>Container size</th><th>Monthly rate ($)</th><th>Service fee ($)</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>";
+      '<div class="pagehead"><div><h2>Rate Card</h2><div class="sub">Standard monthly rate and service fee per container size — auto-fills new Rental quotes (still editable per quote). Replacement cost is the reference figure shown on Sales Inventory.</div></div></div>' +
+      '<div class="tablewrap"><table class="tbl"><thead><tr><th>Container size</th><th>Monthly rate ($)</th><th>Service fee ($)</th><th>Replacement cost ($)</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>";
   }
   function ratecardSave(type, idx) {
     var monthlyRate = Number(el("rc-rate-" + idx).value) || 0;
     var serviceFee = Number(el("rc-fee-" + idx).value) || 0;
+    var replRaw = el("rc-repl-" + idx) ? el("rc-repl-" + idx).value : "";
+    var replacementCost = replRaw === "" ? null : (Number(replRaw) || 0);
     var existing = rateForType(type);
     if (existing) {
-      state.ratecards = state.ratecards.map(function (r) { return r.type === type ? Object.assign({}, r, { monthlyRate: monthlyRate, serviceFee: serviceFee }) : r; });
+      state.ratecards = state.ratecards.map(function (r) { return r.type === type ? Object.assign({}, r, { monthlyRate: monthlyRate, serviceFee: serviceFee, replacementCost: replacementCost }) : r; });
     } else {
-      state.ratecards.push({ id: uid(), type: type, monthlyRate: monthlyRate, serviceFee: serviceFee });
+      state.ratecards.push({ id: uid(), type: type, monthlyRate: monthlyRate, serviceFee: serviceFee, replacementCost: replacementCost });
     }
     flash("Rate saved for " + type);
     commit();
@@ -3048,20 +3051,26 @@
       stock.forEach(function (c) { var k = c[key] || ""; if (seen.indexOf(k) === -1) seen.push(k); });
       return seen;
     }
+    function replCell(sz) {
+      var rc = rateForType(sz);
+      return rc && rc.replacementCost != null && Number(rc.replacementCost) > 0
+        ? '<td class="num money" style="font-weight:650">' + money(rc.replacementCost, 0) + "</td>"
+        : '<td class="num muted" style="font-size:12.5px">Not set</td>';
+    }
     var sizes = ordered(TYPES, "type");
     var conds = ordered(SALES_CONDITION_OPTS.map(function (o) { return o.v; }), "condition");
-    var head = "<tr><th>Size</th>" + conds.map(function (k) { return "<th>" + esc(k || "No condition") + "</th>"; }).join("") + "<th>All conditions</th></tr>";
+    var head = "<tr><th>Size</th>" + conds.map(function (k) { return "<th>" + esc(k || "No condition") + "</th>"; }).join("") + '<th>All conditions</th><th title="What it costs us to replace one today \u2014 set in Settings \u203a Rate Card">Replacement cost</th></tr>';
     var body = sizes.map(function (sz) {
       var inSize = stock.filter(function (c) { return (c.type || "") === sz; });
       return '<tr><td style="font-weight:600">' + esc(sz || "No size") + "</td>" +
         conds.map(function (k) { return cell(inSize.filter(function (c) { return (c.condition || "") === k; }), false, sz, k); }).join("") +
-        cell(inSize, true, sz, null) + "</tr>";
+        cell(inSize, true, sz, null) + replCell(sz) + "</tr>";
     }).join("");
     var foot = '<tr style="background:rgba(0,0,0,.03)"><td style="font-weight:650">All sizes</td>' +
       conds.map(function (k) { return cell(stock.filter(function (c) { return (c.condition || "") === k; }), true, null, k); }).join("") +
-      cell(stock, true, null, null) + "</tr>";
+      cell(stock, true, null, null) + '<td class="num muted">\u2014</td></tr>';
     return '<div class="tablewrap" style="margin-bottom:6px"><table class="tbl"><thead>' + head + "</thead><tbody>" + body + foot + "</tbody></table></div>" +
-      '<div class="count" style="margin-bottom:16px">In stock now (available + reserved): number of containers and average total cost, by size and condition. Click a number to list those containers below.</div>';
+      '<div class="count" style="margin-bottom:16px">In stock now (available + reserved): number of containers and average total cost, by size and condition. Click a number to list those containers below. Replacement cost is set in Settings \u203a Rate Card.</div>';
   }
   function renderSalesTable() {
     var list = salesList();
