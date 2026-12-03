@@ -1578,12 +1578,12 @@
     var rows = list.map(function (c) {
       var r = activeRentalOf(c.id);
       return "<tr>" +
+        '<td style="font-weight:600">' + (r ? esc(customerName(r.customerId)) : '<span class="muted" style="font-weight:400">—</span>') + "</td>" +
         '<td class="cid">' + esc(c.id) + "</td>" +
         "<td>" + esc(c.type) + "</td>" +
         '<td class="muted">' + esc(c.grade) + "</td>" +
         "<td>" + (esc(c.location) || "—") + "</td>" +
         "<td>" + badge(effStatus(c)) + "</td>" +
-        "<td>" + (r ? esc(customerName(r.customerId)) : '<span class="muted">—</span>') + "</td>" +
         '<td class="num">' + (esc((r ? r.rentalNumber : c.rentalNumber) || "") || "—") + "</td>" +
         '<td class="num">' + (r ? money(r.monthlyRate, 0) : "—") + "</td>" +
         '<td class="right nowrap">' +
@@ -1594,7 +1594,7 @@
     if (!list.length) rows = '<tr><td colspan="9" class="empty-row">No containers match.</td></tr>';
     el("fleet-table").innerHTML =
       '<div class="tablewrap"><table class="tbl"><thead><tr>' +
-      "<th>Container ID</th><th>Type</th><th>Grade</th><th>Location</th><th>Status</th><th>Customer</th><th>Rental #</th><th>Rate/mo</th><th></th>" +
+      "<th>Customer</th><th>Container ID</th><th>Type</th><th>Grade</th><th>Location</th><th>Status</th><th>Rental #</th><th>Rate/mo</th><th></th>" +
       "</tr></thead><tbody>" + rows + "</tbody></table></div>";
     el("fleet-count").textContent = "Showing " + list.length + " of " + state.containers.length;
   }
