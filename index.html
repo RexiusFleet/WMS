@@ -2631,6 +2631,17 @@
     renderSalesTable();
   }
   // Top-line stock summary: unsold containers by size and condition, with average total cost.
+  // Size photos come from westernmobilestorage.com (its image host). If one fails to load it is simply hidden.
+  var WMS_IMG = "https://static.wixstatic.com/media/";
+  var SALES_SIZE_PHOTOS = {
+    "20": WMS_IMG + "0ed38a_e5b6beb1f7bd459fba03f1dd7923bd26~mv2.png/v1/fill/w_216,h_144,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/ContainerPainted.png",
+    "40": WMS_IMG + "0ed38a_15f065b61eae436fa4b121516b4afc7e~mv2.png/v1/fill/w_216,h_144,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/40foot.png",
+    "other": WMS_IMG + "0ed38a_dc531ee71ddf41d49f827688bc738e98~mv2.png/v1/fill/w_216,h_144,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/multiplecontainers2.png"
+  };
+  function salesSizePhoto(size) {
+    var m = /^\s*(20|40)/.exec(size || "");
+    return '<img src="' + SALES_SIZE_PHOTOS[m ? m[1] : "other"] + '" alt="" loading="lazy" onerror="this.style.display=\'none\'" style="width:72px;height:48px;object-fit:cover;border-radius:6px;border:1px solid var(--line);background:#fff;flex:none">';
+  }
   function salesSummaryHtml() {
     var stock = state.salescontainers.filter(function (c) { return c.status !== "Sold"; });
     if (!stock.length) return "";
@@ -2653,7 +2664,7 @@
     var head = "<tr><th>Size</th>" + conds.map(function (k) { return "<th>" + esc(k || "No condition") + "</th>"; }).join("") + "<th>All conditions</th></tr>";
     var body = sizes.map(function (sz) {
       var inSize = stock.filter(function (c) { return (c.type || "") === sz; });
-      return '<tr><td style="font-weight:600">' + esc(sz || "No size") + "</td>" +
+      return '<tr><td style="font-weight:600"><div style="display:flex;align-items:center;gap:12px">' + salesSizePhoto(sz) + "<span>" + esc(sz || "No size") + "</span></div></td>" +
         conds.map(function (k) { return cell(inSize.filter(function (c) { return (c.condition || "") === k; })); }).join("") +
         cell(inSize, true) + "</tr>";
     }).join("");
