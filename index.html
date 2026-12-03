@@ -326,7 +326,7 @@
 
   /* ------------------------- state ------------------------- */
   var state = { containers: [], customers: [], rentals: [], invoices: [], collections: [], hauls: [], salescontainers: [], quotes: [], dispatchcards: [], profiles: [], salesinvoices: [], ratecards: [], suggestions: [] };
-  var VALID_TABS = ["inventory", "customers", "rentals", "billing", "collections", "haul", "new-quote", "quotes", "dispatch", "confirmations", "rate-card", "suggestions", "sales-history"];
+  var VALID_TABS = ["inventory", "customers", "rentals", "billing", "collections", "haul", "new-quote", "quotes", "dispatch", "confirmations", "rate-card", "suggestions", "sales-history", "container-search"];
   /* Top-line menu. Each section lists its second-row pages; "inventory" and "quotes" are shared pages
      that show the sales or rental side depending on ui.invView / ui.quoteCatFilter. */
   var SECTIONS = [
@@ -346,6 +346,7 @@
       { tab: "quotes", cat: "Contract Haul", label: "Quotes" }] },
     { id: "dispatch", label: "Dispatch", items: [{ tab: "dispatch", label: "Dispatch" }] },
     { id: "confirmations", label: "Needs Confirmation", items: [{ tab: "confirmations", label: "Needs Confirmation" }] },
+    { id: "lookup", label: "Container Search", items: [{ tab: "container-search", label: "Container Search" }] },
     { id: "settings", label: "Settings", items: [{ tab: "rate-card", label: "Rate Card" }] }
   ];
   /* People whose job is billing get Billing and Contract Hauls as the first, standalone top-line tabs.
@@ -1119,7 +1120,7 @@
       TAB_WAS_SAVED = true; // first visit on this browser: billing-view people start on Billing
       if (navSections()[0].id === "billing") ui.tab = "billing";
     }
-    if (navSections()[0].id === "billing" && ["dispatch", "confirmations", "rate-card"].indexOf(ui.tab) !== -1) ui.tab = "billing"; // pages hidden in the billing view
+    if (navSections()[0].id === "billing" && ["dispatch", "confirmations", "rate-card", "container-search"].indexOf(ui.tab) !== -1) ui.tab = "billing"; // pages hidden in the billing view
     var secId = currentSectionId(); ui.section = secId;
     var tabsEl = el("tabs");
     if (tabsEl) {
@@ -1168,6 +1169,7 @@
     else if (ui.tab === "suggestions") renderSuggestions(v);
     else if (ui.tab === "rate-card") renderRateCard(v);
     else if (ui.tab === "sales-history") renderSalesBilling(v);
+    else if (ui.tab === "container-search") renderContainerSearch(v);
 
   }
   function render() {
@@ -1231,6 +1233,89 @@
     if (sales) renderSalesInv(el("inv-body")); else renderFleet(el("inv-body"));
   }
   function invNorm(x) { return String(x || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
+  /* ---- Container Search: type any container number, get a plain answer about what it is and where it stands ---- */
+  function renderContainerSearch(v) {
+    v.innerHTML =
+      '<div class="pagehead"><div><h2>Container Search</h2><div class="sub">Type a container number to see whether it is a rental or a sales container, and where it stands right now</div></div></div>' +
+      '<div class="search" style="margin-bottom:16px"><input class="in mono" id="lookup-q" style="font-size:18px;padding:14px 16px" placeholder="Container number, e.g. 225109-1" autocomplete="off" value="' + esc(ui.lookupQ || "") + '"></div>' +
+      '<div id="lookup-results"></div>';
+    renderContainerSearchResults();
+    var q = el("lookup-q"); if (q && !MODAL_OPEN_FOR_LOOKUP()) { try { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } catch (e) {} }
+  }
+  function MODAL_OPEN_FOR_LOOKUP() { return !!document.querySelector("#overlay-root .overlay"); }
+  function lookupLine(label, html) { return html ? '<div style="display:flex;gap:10px;padding:5px 0"><div class="muted" style="width:130px;flex:none;font-size:12.5px">' + esc(label) + '</div><div style="flex:1">' + html + "</div></div>" : ""; }
+  function renderContainerSearchResults() {
+    var box = el("lookup-results");
+    if (!box) return;
+    var term = invNorm(ui.lookupQ || "");
+    if (!term) { box.innerHTML = '<div class="muted">Start typing a container number. Part of a number works too.</div>'; return; }
+    var hits = [], seen = {};
+    state.containers.forEach(function (c) { if (invNorm(c.id).indexOf(term) !== -1) { hits.push({ pool: "rental", id: c.id, c: c }); seen[String(c.id).toLowerCase()] = 1; } });
+    state.salescontainers.forEach(function (c) { if (invNorm(c.id).indexOf(term) !== -1) { hits.push({ pool: "sales", id: c.id, c: c }); seen[String(c.id).toLowerCase()] = 1; } });
+    // numbers that only appear on rental records (not in either inventory list)
+    state.rentals.forEach(function (r) {
+      var k = String(r.containerId || "").toLowerCase();
+      if (!k || seen[k] || invNorm(r.containerId).indexOf(term) === -1) return;
+      seen[k] = 1; hits.push({ pool: "record", id: r.containerId, c: null });
+    });
+    if (!hits.length) { box.innerHTML = '<div class="card" style="padding:16px 18px"><strong>No container matching \u201c' + esc(ui.lookupQ) + '\u201d.</strong><div class="muted" style="margin-top:4px">It is not in the rental fleet, sales inventory, sold containers or any rental record.</div></div>'; return; }
+    var exact = hits.filter(function (h) { return invNorm(h.id) === term; });
+    if (exact.length) hits = exact.concat(hits.filter(function (h) { return invNorm(h.id) !== term; }));
+    box.innerHTML = hits.slice(0, 12).map(containerSearchCard).join("") +
+      (hits.length > 12 ? '<div class="muted" style="font-size:12px">Showing 12 of ' + hits.length + " \u2014 keep typing to narrow it down.</div>" : "");
+  }
+  function containerSearchCard(h) {
+    var c = h.c, id = h.id, kind, kindClass, verdict, lines = "";
+    var history = state.rentals.filter(function (r) { return String(r.containerId || "").toLowerCase() === String(id).toLowerCase(); })
+      .sort(function (a, b) { return (b.startDate || "").localeCompare(a.startDate || ""); });
+    var active = history.filter(function (r) { return !r.endDate; })[0] || null;
+    var sale = state.salesinvoices.find(function (s) { return String(s.containerId || "").toLowerCase() === String(id).toLowerCase(); }) || null;
+    if (h.pool === "rental") {
+      kind = "Rental container"; kindClass = "b-ok";
+      if (active) {
+        verdict = "Rented \u2014 out with " + esc(customerName(active.customerId));
+        var ret = rentalScheduledReturnCard(active.id);
+        lines += lookupLine("Customer", esc(customerName(active.customerId)) + (customerAccountNumber(active.customerId) ? ' <span class="muted mono">Acct ' + esc(customerAccountNumber(active.customerId)) + "</span>" : "")) +
+          lookupLine("On site at", esc(active.shipToAddress || "")) +
+          lookupLine("Rented since", esc(fmtDate(active.startDate)) + " \u00b7 " + money(active.monthlyRate, 0) + "/mo" + (active.rentalNumber ? " \u00b7 Rental " + esc(active.rentalNumber) : "")) +
+          (ret ? lookupLine("Return", "Scheduled" + (ret.scheduledDate ? " for " + esc(fmtDate(ret.scheduledDate)) : " \u2014 pickup date not set yet")) : "");
+      } else {
+        var st = c.status || "Available";
+        verdict = st === "Available" ? "In the rental fleet \u2014 available to rent" : "In the rental fleet \u2014 " + esc(st.toLowerCase()) + ", not rentable right now";
+        lines += lookupLine("Location", esc(c.location || ""));
+      }
+    } else if (h.pool === "sales") {
+      var former = /^Former rental unit/.test(c.notes || "");
+      kind = former ? "Former rental container \u2014 sold" : "Sales container"; kindClass = "b-rent";
+      if (c.status === "Sold") {
+        verdict = "Sold" + (sale ? " to " + esc(sale.customerName) : "");
+        lines += (sale ? lookupLine("Sold", esc(fmtDate(sale.confirmedDate)) + " \u00b7 " + money(sale.salePrice, 0) + (sale.billed ? " \u00b7 billed" : " \u00b7 not billed yet")) +
+          lookupLine("Delivered to", esc(saleDeliveryLocation(sale))) + lookupLine("Sale note", esc(sale.notes || "")) : lookupLine("Sale record", "None on file \u2014 it was marked Sold by hand"));
+      } else if (c.status === "Reserved") {
+        var q = quoteById(c.reservedByQuoteId);
+        verdict = "In sales inventory \u2014 reserved" + (q ? " for " + esc(q.customerName || q.quoteNumber || "a quote") : "");
+        lines += (q ? lookupLine("Quote", esc(q.quoteNumber || "") + (c.reservedAt ? " \u00b7 held since " + esc(fmtDate(c.reservedAt)) : "")) : "") + lookupLine("Location", esc(c.location || ""));
+      } else {
+        verdict = "In sales inventory \u2014 available to sell";
+        lines += lookupLine("Location", esc(c.location || ""));
+      }
+    } else {
+      kind = "Not in inventory"; kindClass = "b-off";
+      verdict = active ? "On a rental record \u2014 out with " + esc(customerName(active.customerId)) : "Only appears on past rental records";
+      if (active) lines += lookupLine("On site at", esc(active.shipToAddress || "")) + lookupLine("Rented since", esc(fmtDate(active.startDate)) + " \u00b7 " + money(active.monthlyRate, 0) + "/mo");
+      lines += lookupLine("Note", "This number is not in the rental fleet or the sales lists.");
+    }
+    if (c) lines = lookupLine("Container", esc([c.type, c.condition || c.grade, c.color].filter(Boolean).join(" \u00b7 "))) + lines + lookupLine("Notes", esc(h.pool === "sales" && /^Former rental unit/.test(c.notes || "") ? "" : (c.notes || "")));
+    var past = history.filter(function (r) { return r.endDate; });
+    if (past.length) {
+      lines += lookupLine("Past rentals", past.slice(0, 5).map(function (r) {
+        return esc(customerName(r.customerId)) + ' <span class="muted">' + esc(fmtDate(r.startDate)) + " \u2013 " + esc(fmtDate(r.endDate)) + (rentalPurchaseSale(r) ? " \u00b7 purchased" : "") + "</span>";
+      }).join("<br>") + (past.length > 5 ? '<br><span class="muted">+ ' + (past.length - 5) + " earlier</span>" : ""));
+    }
+    return '<div class="card" style="padding:16px 18px;margin-bottom:12px">' +
+      '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span class="cid" style="font-size:18px">' + esc(id) + '</span><span class="badge ' + kindClass + '">' + kind + "</span></div>" +
+      '<div style="font-size:16px;font-weight:650;margin:8px 0 6px">' + verdict + "</div>" + lines + "</div>";
+  }
   function renderInvFind() {
     var box = el("inv-find-results");
     if (!box) return;
@@ -6107,6 +6192,7 @@
   });
   document.addEventListener("input", function (e) {
     if (e.target.id === "inv-find") { ui.invFind = e.target.value; renderInvFind(); return; }
+    if (e.target.id === "lookup-q") { ui.lookupQ = e.target.value; renderContainerSearchResults(); return; }
     if (e.target.id === "sugg-text") { ui.suggDraft = e.target.value; return; }
     if (e.target.classList && e.target.classList.contains("sugg-reply-text")) { (ui.suggReplyDraft = ui.suggReplyDraft || {})[e.target.getAttribute("data-id")] = e.target.value; return; }
     if (e.target.id === "fleet-search") { ui.fleetQ = e.target.value; renderFleetTable(); }
