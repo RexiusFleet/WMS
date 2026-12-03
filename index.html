@@ -2311,13 +2311,23 @@
     for (var i = 0; i < state.hauls.length; i++) if (state.hauls[i].id === id) return state.hauls[i];
     return null;
   }
+  // Account # for a haul job: its own, else the matching customer record, else another haul for the same customer.
+  function haulNameKey(n) { return String(n || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
+  function haulAccountByName(name) {
+    var key = haulNameKey(name), i;
+    if (!key) return "";
+    for (i = 0; i < state.customers.length; i++) if (state.customers[i].accountNumber && haulNameKey(state.customers[i].name) === key) return state.customers[i].accountNumber;
+    for (i = 0; i < state.hauls.length; i++) if (/\d/.test(state.hauls[i].accountNumber || "") && haulNameKey(state.hauls[i].customerName) === key) return state.hauls[i].accountNumber;
+    return "";
+  }
+  function haulAccount(h) { return h.accountNumber || haulAccountByName(h.customerName); }
   function haulList() {
     var term = ui.haulQ.trim().toLowerCase();
     return state.hauls.filter(function (h) {
       if (ui.haulFilter === "billed" && !h.billed) return false;
       if (ui.haulFilter === "unbilled" && h.billed) return false;
       if (!term) return true;
-      return [h.customerName, h.accountNumber, h.poNumber, h.pickupAddress, h.shipToAddress, h.driver, h.contact].join(" ").toLowerCase().indexOf(term) !== -1;
+      return [h.customerName, haulAccount(h), h.poNumber, h.pickupAddress, h.shipToAddress, h.driver, h.contact].join(" ").toLowerCase().indexOf(term) !== -1;
     }).sort(function (a, b) { return (b.serviceDate || "").localeCompare(a.serviceDate || ""); });
   }
   function renderHaul(v) {
@@ -2335,10 +2345,11 @@
   }
   function haulRowHtml(h, grouped) {
     var refs = [];
-    if (h.accountNumber) refs.push("Acct " + h.accountNumber);
+    var acct = haulAccount(h);
+    refs.push(acct ? "Acct " + acct : "No acct # on file");
     if (h.poNumber && !grouped) refs.push("PO " + h.poNumber);
     var route = [h.pickupAddress, h.shipToAddress].filter(Boolean).join(" → ") || "—";
-    return "<tr" + (grouped ? ' style="background:var(--surface-2)"' : "") + ">" +
+    return "<tr" + (h.billed ? ' class="row-done"' : "") + (grouped ? ' style="background:var(--surface-2)"' : "") + ">" +
       '<td style="font-weight:600' + (grouped ? ";padding-left:28px" : "") + '">' + esc(h.customerName) + (refs.length ? '<div class="subline mono">' + esc(refs.join(" · ")) + "</div>" : "") + "</td>" +
       '<td class="num">' + (h.serviceDate ? fmtDate(h.serviceDate) : "—") + "</td>" +
       '<td style="max-width:260px">' + esc(route) + "</td>" +
@@ -2371,7 +2382,7 @@
       if (jobs.length > 1) {
         var groupTotal = jobs.reduce(function (s, h) { return s + (Number(h.amount) || 0); }, 0);
         var allBilled = jobs.every(function (h) { return h.billed; });
-        rows += '<tr><td colspan="7" style="background:var(--surface-2);font-weight:700;padding:10px 14px;border-radius:6px">' +
+        rows += '<tr><td colspan="7" style="background:' + (allBilled ? "var(--ok-bg)" : "var(--surface-2)") + ';font-weight:700;padding:10px 14px;border-radius:6px">' +
           "PO " + esc(po) + " — " + jobs.length + " jobs — Total " + money(groupTotal, 0) +
           ' <button class="btn sm ' + (allBilled ? "ghost" : "primary") + '" data-act="haul-po-toggle-billed" data-po="' + esc(po) + '" style="margin-left:10px">' + (allBilled ? "Unmark all billed" : "Mark all billed as one invoice") + "</button>" +
           "</td></tr>";
@@ -4990,7 +5001,7 @@
       });
     } else if (card.category === "Contract Haul") {
       state.hauls.unshift({
-        id: uid(), customerName: card.customerName, accountNumber: "", poNumber: po,
+        id: uid(), customerName: card.customerName, accountNumber: customerAccountNumber(card.customerId) || haulAccountByName(card.customerName), poNumber: po,
         pickupAddress: pickupAddress, shipToAddress: shipTo,
         serviceDate: actualDate, amount: haulAmount, contact: contact.contactName || "", driver: card.driver || "", notes: notes, billed: false
       });
