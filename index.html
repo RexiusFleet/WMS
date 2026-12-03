@@ -348,8 +348,32 @@
     { id: "confirmations", label: "Needs Confirmation", items: [{ tab: "confirmations", label: "Needs Confirmation" }] },
     { id: "settings", label: "Settings", items: [{ tab: "rate-card", label: "Rate Card" }] }
   ];
+  /* People whose job is billing get Billing and Contract Hauls as the first, standalone top-line tabs.
+     Everyone else keeps the standard menu. Add an email here to give someone the billing view. */
+  var BILLING_VIEW_EMAILS = ["abbeyb@rexius.com"];
+  var NAV_CACHE = { key: null, list: SECTIONS };
+  function navSections() {
+    var email = (typeof AUTH !== "undefined" && AUTH && AUTH.email ? AUTH.email : "").toLowerCase();
+    var billingView = BILLING_VIEW_EMAILS.indexOf(email) !== -1;
+    var key = billingView ? "billing" : "standard";
+    if (NAV_CACHE.key === key) return NAV_CACHE.list;
+    var list = SECTIONS;
+    if (billingView) {
+      var byId = {}; SECTIONS.forEach(function (x) { byId[x.id] = x; });
+      var rentals = Object.assign({}, byId.rentals, { items: byId.rentals.items.filter(function (it) { return it.tab !== "billing"; }) });
+      list = [
+        { id: "billing", label: "Billing", cat: "Rental", items: [{ tab: "billing", label: "Billing" }] },
+        byId.haul, byId.sales, rentals, byId.dispatch, byId.confirmations, byId.settings
+      ];
+    }
+    NAV_CACHE = { key: key, list: list };
+    return list;
+  }
   var NEW_QUOTE_CAT = "Rental";
-  function sectionById(id) { return SECTIONS.filter(function (x) { return x.id === id; })[0] || SECTIONS[1]; }
+  function sectionById(id) {
+    var list = navSections();
+    return list.filter(function (x) { return x.id === id; })[0] || list.filter(function (x) { return x.id === "rentals"; })[0];
+  }
   function navItemActive(it) {
     if (it.tab !== ui.tab) return false;
     if (it.view && ui.invView !== it.view) return false;
@@ -357,8 +381,9 @@
     return true;
   }
   function currentSectionId() {
-    for (var i = 0; i < SECTIONS.length; i++) {
-      if (SECTIONS[i].items.some(navItemActive)) return SECTIONS[i].id;
+    var list = navSections();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].items.some(navItemActive)) return list[i].id;
     }
     return ui.section || "rentals"; // new quote / suggestions keep the section you came from
   }
@@ -382,11 +407,13 @@
   function lastNavSaved() {
     try { return JSON.parse(window.localStorage.getItem("wms-tracker-last-nav") || "{}") || {}; } catch (e) { return {}; }
   }
+  var TAB_WAS_SAVED = false;
   function lastTabOrDefault() {
     try {
       var saved = window.localStorage.getItem("wms-tracker-last-tab");
       if (saved === "fleet" || saved === "sales-inv") saved = "inventory";
-      return (saved && VALID_TABS.indexOf(saved) !== -1) ? saved : "rentals";
+      if (saved && VALID_TABS.indexOf(saved) !== -1) { TAB_WAS_SAVED = true; return saved; }
+      return "rentals";
     } catch (e) { return "rentals"; }
   }
   var ui = {
@@ -1088,15 +1115,20 @@
     checkSalesHolds();
     var mainEl = el("view"); if (mainEl) mainEl.classList.toggle("wide", ui.tab === "dispatch");
     if (QUOTE_CATEGORIES.indexOf(ui.quoteCatFilter) === -1) ui.quoteCatFilter = "Rental";
+    if (!TAB_WAS_SAVED && AUTH.state === "logged-in") {
+      TAB_WAS_SAVED = true; // first visit on this browser: billing-view people start on Billing
+      if (navSections()[0].id === "billing") ui.tab = "billing";
+    }
     var secId = currentSectionId(); ui.section = secId;
-    Array.prototype.forEach.call(document.querySelectorAll("#tabs button"), function (b) {
-      if (b.getAttribute("data-section") === "confirmations") {
-        var nc = dispatchCardsNeedingConfirmation().length, npd = dispatchCardsPastDue().length;
-        b.innerHTML = "Needs Confirmation" + ((nc + npd) ? ' <span class="tab-badge">' + (nc + npd) + "</span>" : "");
-        b.title = (nc + npd) ? (nc + " to confirm \u00b7 " + npd + " past due") : "";
-      }
-      b.classList.toggle("on", b.getAttribute("data-section") === secId);
-    });
+    var tabsEl = el("tabs");
+    if (tabsEl) {
+      var nc = dispatchCardsNeedingConfirmation().length, npd = dispatchCardsPastDue().length;
+      tabsEl.innerHTML = navSections().map(function (x) {
+        var badgeHtml = (x.id === "confirmations" && (nc + npd)) ? ' <span class="tab-badge">' + (nc + npd) + "</span>" : "";
+        var tip = (x.id === "confirmations" && (nc + npd)) ? ' title="' + nc + " to confirm \u00b7 " + npd + ' past due"' : "";
+        return '<button data-act="section" data-section="' + x.id + '"' + tip + (x.id === secId ? ' class="on"' : "") + ">" + esc(x.label) + badgeHtml + "</button>";
+      }).join("");
+    }
     var subEl = el("subtabs");
     if (subEl) {
       var sec = sectionById(secId);
