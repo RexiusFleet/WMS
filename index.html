@@ -1238,9 +1238,9 @@
   /* ---- Reports: month-by-month activity ---- */
   var REPORT_COLS = [
     { key: "sold", label: "Containers sold", money: true, moneyLabel: "sales" },
-    { key: "newRentals", label: "New rentals", money: false },
+    { key: "newRentals", label: "New rentals", money: true, rate: true, sign: "+" },
     { key: "recurring", label: "On recurring rental", money: true, moneyLabel: "rent / mo", stock: true },
-    { key: "returns", label: "Returns", money: false },
+    { key: "returns", label: "Returns", money: true, rate: true, sign: "\u2212" },
     { key: "hauls", label: "Contract hauls", money: true, moneyLabel: "billed" },
     { key: "purchased", label: "Containers purchased", money: true, moneyLabel: "cost" }
   ];
@@ -1254,7 +1254,7 @@
     });
     state.rentals.forEach(function (r) {
       var c = containerById(r.containerId) || salesContainerById(r.containerId);
-      var base = { who: customerName(r.customerId), container: /^RN-/.test(r.containerId || "") ? "" : r.containerId, amount: null };
+      var base = { who: customerName(r.customerId), container: /^RN-/.test(r.containerId || "") ? "" : r.containerId, amount: Number(r.monthlyRate) || 0 };
       add("newRentals", r.startDate, Object.assign({}, base, { detail: [c ? c.type : "", money(r.monthlyRate, 0) + "/mo", r.shipToAddress || ""].filter(Boolean).join(" \u00b7 ") }));
       if (r.endDate && !rentalPurchaseSale(r)) add("returns", r.endDate, Object.assign({}, base, { detail: [c ? c.type : "", "rented since " + fmtDate(r.startDate), r.shipToAddress || ""].filter(Boolean).join(" \u00b7 ") }));
     });
@@ -1289,7 +1289,7 @@
       if (!n) return '<td class="num muted">\u2014</td>';
       var on = ui.reportSel && ui.reportSel.key === col.key && ui.reportSel.ym === ym;
       return '<td class="num sales-cell' + (on ? " on" : "") + '" data-act="report-cell" data-key="' + col.key + '" data-ym="' + ym + '" title="List these below"' + (strong ? ' style="font-weight:650"' : "") + ">" + n +
-        (col.money ? '<div class="subline">' + money(amt, 0) + "</div>" : "") + "</td>";
+        (col.money ? '<div class="subline"' + (col.rate && !on ? ' style="color:' + (col.sign === "+" ? "var(--ok)" : "var(--danger, #b3261e)") + '"' : "") + ">" + (col.sign || "") + money(amt, 0) + (col.rate ? " / mo" : "") + "</div>" : "") + "</td>";
     }
     var body = months.map(function (ym) {
       return '<tr><td style="font-weight:600">' + esc(monthLabel(ym)) + "</td>" +
@@ -1311,7 +1311,7 @@
       var list = !col ? [] : (col.stock ? reportRecurring(sel.ym) : ev[sel.key].filter(function (e) { return sel.ym.length === 4 ? e.ym.slice(0, 4) === sel.ym : e.ym === sel.ym; })).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
       if (col && sel.ym.slice(0, 4) === yr) {
         detail = '<div class="pagehead" style="margin-top:24px"><div><h2>' + esc(col.label) + " \u2014 " + esc(sel.ym.length === 4 ? sel.ym : monthLabel(sel.ym)) + '<span class="count">' + list.length + '</span></h2></div><div><button class="btn sm" data-act="report-clear">Close list</button></div></div>' +
-          '<div class="tablewrap"><table class="tbl"><thead><tr><th>' + (col.stock ? "Rented since" : "Date") + "</th><th>" + (sel.key === "purchased" ? "Seller" : "Customer") + "</th><th>Container #</th><th>Details</th>" + (col.money ? "<th>" + (col.stock ? "Rate / mo" : "Amount") + "</th>" : "") + "</tr></thead><tbody>" +
+          '<div class="tablewrap"><table class="tbl"><thead><tr><th>' + (col.stock ? "Rented since" : "Date") + "</th><th>" + (sel.key === "purchased" ? "Seller" : "Customer") + "</th><th>Container #</th><th>Details</th>" + (col.money ? "<th>" + (col.stock || col.rate ? "Rate / mo" : "Amount") + "</th>" : "") + "</tr></thead><tbody>" +
           list.map(function (e) {
             return '<tr><td class="num">' + esc(fmtDate(e.date)) + '</td><td style="font-weight:600">' + (esc(e.who) || "\u2014") + '</td><td class="cid">' + (esc(e.container) || "\u2014") + "</td><td>" + (esc(e.detail) || "\u2014") + "</td>" +
               (col.money ? '<td class="num money">' + money(e.amount, 0) + "</td>" : "") + "</tr>";
@@ -1322,7 +1322,7 @@
       '<div class="pagehead"><div><h2>Reports</h2><div class="sub">Month-by-month activity. Click any number to list what is behind it.</div></div>' +
       '<div class="fld" style="margin:0"><label>Year</label><select class="in" id="report-year">' + opt(yearList, yr) + "</select></div></div>" +
       '<div class="tablewrap"><table class="tbl"><thead><tr><th>Month</th>' + REPORT_COLS.map(function (c) { return "<th>" + esc(c.label) + "</th>"; }).join("") + "</tr></thead><tbody>" + body + foot + "</tbody></table></div>" +
-      '<div class="count" style="margin-top:8px">Sold = confirmed sales (including rentals bought by the customer). New rentals = by start date. On recurring rental = rentals already out when the month began, with their combined monthly rent. Returns = rentals ended, not counting ones the customer bought. Contract hauls = by service date. Purchased = containers bought for sales inventory, by purchase date, at total cost.</div>' +
+      '<div class="count" style="margin-top:8px">Sold = confirmed sales (including rentals bought by the customer). New rentals = by start date, with the monthly rent they add. On recurring rental = rentals already out when the month began, with their combined monthly rent. Returns = rentals ended, not counting ones the customer bought, with the monthly rent lost. Contract hauls = by service date. Purchased = containers bought for sales inventory, by purchase date, at total cost.</div>' +
       detail;
   }
 
