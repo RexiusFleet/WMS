@@ -2601,30 +2601,59 @@
       '<div id="sales-table"></div>' +
       '<div class="count" id="sales-count" style="margin-top:8px"></div>';
     renderSalesBillingTable();
-    renderSalesTable(true);
+    renderSoldContainersTable();
+  }
+  /* Sales History shows the same columns in both sections: the container, who bought it, where and when it was delivered, and the price. */
+  var SALE_HISTORY_HEAD = "<th>Container #</th><th>Size</th><th>Condition</th><th>Color</th><th>Customer</th><th>Delivery location</th><th>Delivered</th><th>Sale price</th>";
+  function saleDeliveryLocation(s) {
+    if (!s) return "";
+    var cid = String(s.containerId || "");
+    var card = state.dispatchcards.find(function (c) { return c.category === "Sales" && String(c.containerId || "") === cid; });
+    var q = (card && card.sourceType === "quote") ? quoteById(card.sourceId) : state.quotes.find(function (x) { return x.category === "Sales" && String(x.salesContainerId || "") === cid; });
+    if (q && q.shipToAddress) return q.shipToAddress;
+    if (card && card.shipToAddress) return card.shipToAddress;
+    var r = state.rentals.find(function (x) { return x.endDate && x.containerId === s.containerId && x.customerId === s.customerId; }); // bought off rent: it is already on site
+    return r && r.shipToAddress ? r.shipToAddress : "";
+  }
+  function saleHistoryCells(c, s, id) {
+    var dash = '<span class="muted">\u2014</span>';
+    var acct = s ? customerAccountNumber(s.customerId) : "";
+    var loc = saleDeliveryLocation(s);
+    return '<td class="cid">' + esc(id) + "</td>" +
+      "<td>" + (c && c.type ? esc(c.type) : dash) + "</td>" +
+      "<td>" + (c && c.condition ? esc(c.condition) : dash) + "</td>" +
+      "<td>" + (c && c.color ? esc(c.color) : dash) + "</td>" +
+      (s ? '<td style="font-weight:600">' + esc(s.customerName) + (acct ? '<div class="subline mono">Acct ' + esc(acct) + "</div>" : "") +
+        (s.notes ? '<div class="subline" style="white-space:normal;font-weight:400">' + esc(s.notes) + "</div>" : "") + "</td>" : "<td>" + dash + "</td>") +
+      "<td>" + (loc ? esc(loc) : dash) + "</td>" +
+      '<td class="num">' + (s && s.confirmedDate ? fmtDate(s.confirmedDate) : dash) + "</td>" +
+      '<td class="num money">' + (s ? money(s.salePrice, 0) : dash) + "</td>";
+  }
+  function renderSoldContainersTable() {
+    var list = state.salescontainers.filter(function (c) { return c.status === "Sold"; });
+    var rows = list.map(function (c) {
+      var s = state.salesinvoices.find(function (x) { return String(x.containerId) === String(c.id); }) || null;
+      return "<tr>" + saleHistoryCells(c, s, c.id) + "</tr>";
+    }).join("");
+    if (!list.length) rows = '<tr><td colspan="8" class="empty-row">No sold containers yet.</td></tr>';
+    el("sales-table").innerHTML = '<div class="tablewrap"><table class="tbl"><thead><tr>' + SALE_HISTORY_HEAD + "</tr></thead><tbody>" + rows + "</tbody></table></div>";
+    el("sales-count").textContent = list.length + " sold";
   }
   function renderSalesBillingTable() {
     var list = salesBillingList();
     var totalShown = list.reduce(function (s, x) { return s + (Number(x.salePrice) || 0); }, 0);
     var unbilledShown = list.filter(function (x) { return !x.billed; }).reduce(function (s, x) { return s + (Number(x.salePrice) || 0); }, 0);
     var rows = list.map(function (s) {
-      var acct = customerAccountNumber(s.customerId);
-      return "<tr>" +
-        '<td style="font-weight:600">' + esc(s.customerName) + (acct ? '<div class="subline mono">Acct ' + esc(acct) + "</div>" : "") +
-        (s.notes ? '<div class="subline" style="white-space:normal;font-weight:400">' + esc(s.notes) + "</div>" : "") + "</td>" +
-        '<td class="cid">' + esc(s.containerId) + "</td>" +
-        '<td class="num">' + (s.confirmedDate ? fmtDate(s.confirmedDate) : "—") + "</td>" +
-        '<td class="num money">' + money(s.salePrice, 0) + "</td>" +
-        "<td>" + (s.billed ? badge("Paid") : badge("Unpaid")) + "</td>" +
-        '<td class="right"><button class="btn sm ' + (s.billed ? "ghost" : "primary") + '" data-act="sales-bill-toggle" data-id="' + esc(s.id) + '">' + (s.billed ? "Unmark" : "Mark billed") + "</button></td></tr>";
+      return "<tr" + (s.billed ? ' class="row-done"' : "") + ">" + saleHistoryCells(salesContainerById(s.containerId), s, s.containerId) +
+        '<td class="right"><button class="btn sm ' + (s.billed ? "ghost" : "primary") + '" data-act="sales-bill-toggle" data-id="' + esc(s.id) + '">' + (s.billed ? "Billed \u2014 undo" : "Mark billed") + "</button></td></tr>";
     }).join("");
-    if (!list.length) rows = '<tr><td colspan="6" class="empty-row">No confirmed sales yet — these show up once a dispatcher confirms a sale delivery.</td></tr>';
+    if (!list.length) rows = '<tr><td colspan="9" class="empty-row">No confirmed sales yet — these show up once a dispatcher confirms a sale delivery.</td></tr>';
     el("sales-bill-table").innerHTML =
       '<div class="kpis" style="margin-bottom:16px">' +
       '<div class="kpi" style="--accent:#1e4d3a"><div class="lbl">Sales shown</div><div class="val">' + list.length + "</div></div>" +
       '<div class="kpi" style="--accent:#1f7a4d"><div class="lbl">Total shown</div><div class="val">' + moneyWhole(totalShown) + "</div></div>" +
       '<div class="kpi" style="--accent:#946610"><div class="lbl">Unbilled shown</div><div class="val">' + moneyWhole(unbilledShown) + "</div></div></div>" +
-      '<div class="tablewrap"><table class="tbl"><thead><tr><th>Customer</th><th>Container</th><th>Confirmed</th><th>Sale price</th><th>Status</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>";
+      '<div class="tablewrap"><table class="tbl"><thead><tr>' + SALE_HISTORY_HEAD + "<th></th></tr></thead><tbody>" + rows + "</tbody></table></div>";
     el("sales-bill-count").textContent = "Showing " + list.length + " of " + state.salesinvoices.length;
   }
   function salesInvoiceToggleBilled(id) {
@@ -2798,8 +2827,8 @@
     return '<div class="tablewrap" style="margin-bottom:6px"><table class="tbl"><thead>' + head + "</thead><tbody>" + body + foot + "</tbody></table></div>" +
       '<div class="count" style="margin-bottom:16px">In stock now (available + reserved): number of containers and average total cost, by size and condition. Click a number to list those containers below.</div>';
   }
-  function renderSalesTable(soldOnly) {
-    var list = soldOnly ? state.salescontainers.filter(function (c) { return c.status === "Sold"; }) : salesList();
+  function renderSalesTable() {
+    var list = salesList();
     var rows = list.map(function (c) {
       var reserveInfo = "—";
       if (c.status === "Reserved" && c.reservedAt) {
@@ -2823,10 +2852,10 @@
         '<button class="btn sm ghost" data-act="sales-edit" data-id="' + esc(c.id) + '">Edit</button>' +
         '<button class="btn sm ghost danger" data-act="sales-del" data-id="' + esc(c.id) + '">Del</button></td></tr>';
     }).join("");
-    if (!list.length) rows = '<tr><td colspan="10" class="empty-row">' + (soldOnly ? "No sold containers yet." : "No sales containers match.") + "</td></tr>";
+    if (!list.length) rows = '<tr><td colspan="10" class="empty-row">No sales containers match.</td></tr>';
     el("sales-table").innerHTML =
       '<div class="tablewrap"><table class="tbl"><thead><tr><th>Container #</th><th>Size</th><th>Condition</th><th>Rating</th><th>Color</th><th>Location</th><th>Total cost</th><th>Status</th><th>Reserved by</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>";
-    el("sales-count").textContent = soldOnly ? list.length + " sold" : "Showing " + list.length + " of " + state.salescontainers.filter(function (c) { return c.status !== "Sold"; }).length + " in stock";
+    el("sales-count").textContent = "Showing " + list.length + " of " + state.salescontainers.filter(function (c) { return c.status !== "Sold"; }).length + " in stock";
   }
   function salesTotalCost() {
     var n = function (id) { return el(id) ? Number(el(id).value) || 0 : 0; };
