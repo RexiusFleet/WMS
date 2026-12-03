@@ -3253,7 +3253,7 @@
         "<td>" + quoteLineItemSummary(q) + "</td>" +
         '<td class="num">' + (q.requestedDate ? fmtDate(q.requestedDate) : "—") + "</td>" +
         '<td class="num money">' + money(quoteAmount(q), 0) + "</td>" +
-        "<td>" + (q.status === "Approved" ? badge("Approved") : q.status === "Declined" ? badge("Out of Service") : badge("Draft")) + "</td>" +
+        "<td>" + quoteStatusBadge(q) + "</td>" +
         '<td class="right nowrap">' + actions + "</td></tr>";
     }).join("");
     var total = items.reduce(function (s, q) { return s + quoteAmount(q); }, 0);
@@ -3276,6 +3276,13 @@
     if (q.status === "Approved") return quoteLinkedUnconfirmedCard(q.id) ? "awaiting" : "past";
     if (q.status === "Declined") return "past";
     return "pending";
+  }
+  function quoteStatusBadge(q) {
+    if (q.status === "Declined") return '<span class="badge b-off">Declined</span>';
+    if (q.status !== "Approved") return '<span class="badge b-warn">Awaiting approval</span>';
+    if (quoteLinkedUnconfirmedCard(q.id)) return '<span class="badge b-rent">Approved \u2014 awaiting delivery</span>';
+    if (quoteLinkedConfirmedCard(q.id)) return '<span class="badge b-ok">Delivered</span>';
+    return '<span class="badge b-ok">Approved</span><div class="subline">No job on the dispatch board</div>';
   }
   var QUOTE_STAGE_CHIPS = [{ v: "open", t: "Open" }, { v: "pending", t: "Awaiting approval" }, { v: "awaiting", t: "Approved \u2014 awaiting delivery" }, { v: "past", t: "Past quotes" }];
   function quoteList() {
@@ -3333,7 +3340,7 @@
         "<td>" + (salesCont ? esc(salesCont.condition) : (q.category === "Sales" && q.salesSpecCondition ? esc(q.salesSpecCondition) : "—")) + "</td>" +
         '<td class="num">' + (q.requestedDate ? fmtDate(q.requestedDate) : "—") + "</td>" +
         '<td class="num money">' + money(quoteAmount(q), 0) + "</td>" +
-        "<td>" + (q.status === "Approved" ? badge("Approved") : q.status === "Declined" ? badge("Out of Service") : badge("Draft")) + "</td>" +
+        "<td>" + quoteStatusBadge(q) + "</td>" +
         '<td class="right nowrap">' + actions + "</td></tr>";
     }).join("");
     if (!list.length) rows = '<tr><td colspan="9" class="empty-row">' + (ui.quoteStatusFilter === "past" ? "No past quotes match." : "Nothing waiting on approval or delivery.") + "</td></tr>";
