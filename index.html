@@ -326,7 +326,7 @@
 
   /* ------------------------- state ------------------------- */
   var state = { containers: [], customers: [], rentals: [], invoices: [], collections: [], hauls: [], salescontainers: [], quotes: [], dispatchcards: [], profiles: [], salesinvoices: [], ratecards: [], suggestions: [] };
-  var VALID_TABS = ["inventory", "customers", "rentals", "billing", "collections", "haul", "new-quote", "quotes", "dispatch", "confirmations", "rate-card", "suggestions", "sales-history", "container-search"];
+  var VALID_TABS = ["inventory", "customers", "rentals", "billing", "collections", "haul", "new-quote", "quotes", "dispatch", "confirmations", "rate-card", "suggestions", "sales-history", "container-search", "reports"];
   /* Top-line menu. Each section lists its second-row pages; "inventory" and "quotes" are shared pages
      that show the sales or rental side depending on ui.invView / ui.quoteCatFilter. */
   var SECTIONS = [
@@ -347,6 +347,7 @@
     { id: "dispatch", label: "Dispatch", items: [{ tab: "dispatch", label: "Dispatch" }] },
     { id: "confirmations", label: "Needs Confirmation", items: [{ tab: "confirmations", label: "Needs Confirmation" }] },
     { id: "lookup", label: "Container Search", items: [{ tab: "container-search", label: "Container Search" }] },
+    { id: "reports", label: "Reports", items: [{ tab: "reports", label: "Reports" }] },
     { id: "settings", label: "Settings", items: [{ tab: "rate-card", label: "Rate Card" }] }
   ];
   /* People whose job is billing get Billing and Contract Hauls as the first, standalone top-line tabs.
@@ -1120,7 +1121,7 @@
       TAB_WAS_SAVED = true; // first visit on this browser: billing-view people start on Billing
       if (navSections()[0].id === "billing") ui.tab = "billing";
     }
-    if (navSections()[0].id === "billing" && ["dispatch", "confirmations", "rate-card", "container-search"].indexOf(ui.tab) !== -1) ui.tab = "billing"; // pages hidden in the billing view
+    if (navSections()[0].id === "billing" && ["dispatch", "confirmations", "rate-card", "container-search", "reports"].indexOf(ui.tab) !== -1) ui.tab = "billing"; // pages hidden in the billing view
     var secId = currentSectionId(); ui.section = secId;
     var tabsEl = el("tabs");
     if (tabsEl) {
@@ -1170,6 +1171,7 @@
     else if (ui.tab === "rate-card") renderRateCard(v);
     else if (ui.tab === "sales-history") renderSalesBilling(v);
     else if (ui.tab === "container-search") renderContainerSearch(v);
+    else if (ui.tab === "reports") renderReports(v);
 
   }
   function render() {
@@ -1233,6 +1235,79 @@
     if (sales) renderSalesInv(el("inv-body")); else renderFleet(el("inv-body"));
   }
   function invNorm(x) { return String(x || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
+  /* ---- Reports: month-by-month activity ---- */
+  var REPORT_COLS = [
+    { key: "sold", label: "Containers sold", money: true, moneyLabel: "sales" },
+    { key: "newRentals", label: "New rentals", money: false },
+    { key: "returns", label: "Returns", money: false },
+    { key: "hauls", label: "Contract hauls", money: true, moneyLabel: "billed" },
+    { key: "purchased", label: "Containers purchased", money: true, moneyLabel: "cost" }
+  ];
+  // Every reportable event as { ym, date, who, container, detail, amount }
+  function reportEvents() {
+    var ev = { sold: [], newRentals: [], returns: [], hauls: [], purchased: [] };
+    function add(key, date, o) { var ym = monthKey(date); if (/^\d{4}-\d{2}$/.test(ym)) ev[key].push(Object.assign({ ym: ym, date: date }, o)); }
+    state.salesinvoices.forEach(function (x) {
+      var c = salesContainerById(x.containerId);
+      add("sold", x.confirmedDate, { who: x.customerName, container: x.containerId, detail: [c ? c.type : "", c ? c.condition : "", x.notes || ""].filter(Boolean).join(" \u00b7 "), amount: Number(x.salePrice) || 0 });
+    });
+    state.rentals.forEach(function (r) {
+      var c = containerById(r.containerId) || salesContainerById(r.containerId);
+      var base = { who: customerName(r.customerId), container: /^RN-/.test(r.containerId || "") ? "" : r.containerId, amount: null };
+      add("newRentals", r.startDate, Object.assign({}, base, { detail: [c ? c.type : "", money(r.monthlyRate, 0) + "/mo", r.shipToAddress || ""].filter(Boolean).join(" \u00b7 ") }));
+      if (r.endDate && !rentalPurchaseSale(r)) add("returns", r.endDate, Object.assign({}, base, { detail: [c ? c.type : "", "rented since " + fmtDate(r.startDate), r.shipToAddress || ""].filter(Boolean).join(" \u00b7 ") }));
+    });
+    state.hauls.forEach(function (h) {
+      add("hauls", h.serviceDate, { who: h.customerName, container: "", detail: [h.pickupAddress, h.shipToAddress].filter(Boolean).join(" \u2192 "), amount: Number(h.amount) || 0 });
+    });
+    state.salescontainers.forEach(function (c) {
+      if (!c.purchaseDate) return; // former rental units have no purchase date on file
+      add("purchased", c.purchaseDate, { who: c.seller || "", container: c.id, detail: [c.type, c.condition].filter(Boolean).join(" \u00b7 "), amount: Number(c.bookValue) || 0 });
+    });
+    return ev;
+  }
+  function renderReports(v) {
+    var ev = reportEvents(), nowYm = nowMonth(), thisYear = nowYm.slice(0, 4);
+    var years = {}; years[thisYear] = 1;
+    REPORT_COLS.forEach(function (col) { ev[col.key].forEach(function (e) { years[e.ym.slice(0, 4)] = 1; }); });
+    var yearList = Object.keys(years).sort().reverse();
+    if (yearList.indexOf(ui.reportYear) === -1) ui.reportYear = thisYear;
+    var yr = ui.reportYear, months = [];
+    for (var m = 12; m >= 1; m--) { var ym = yr + "-" + (m < 10 ? "0" + m : m); if (ym <= nowYm) months.push(ym); }
+    function cellFor(col, list, ym, strong) {
+      var n = list.length, amt = list.reduce(function (a, e) { return a + (e.amount || 0); }, 0);
+      if (!n) return '<td class="num muted">\u2014</td>';
+      var on = ui.reportSel && ui.reportSel.key === col.key && ui.reportSel.ym === ym;
+      return '<td class="num sales-cell' + (on ? " on" : "") + '" data-act="report-cell" data-key="' + col.key + '" data-ym="' + ym + '" title="List these below"' + (strong ? ' style="font-weight:650"' : "") + ">" + n +
+        (col.money ? '<div class="subline">' + money(amt, 0) + "</div>" : "") + "</td>";
+    }
+    var body = months.map(function (ym) {
+      return '<tr><td style="font-weight:600">' + esc(monthLabel(ym)) + "</td>" +
+        REPORT_COLS.map(function (col) { return cellFor(col, ev[col.key].filter(function (e) { return e.ym === ym; }), ym, false); }).join("") + "</tr>";
+    }).join("");
+    var foot = '<tr style="background:rgba(0,0,0,.03)"><td style="font-weight:650">' + esc(yr) + " total</td>" +
+      REPORT_COLS.map(function (col) { return cellFor(col, ev[col.key].filter(function (e) { return e.ym.slice(0, 4) === yr; }), yr, true); }).join("") + "</tr>";
+    var detail = "";
+    if (ui.reportSel) {
+      var sel = ui.reportSel, col = REPORT_COLS.filter(function (c) { return c.key === sel.key; })[0];
+      var list = col ? ev[sel.key].filter(function (e) { return sel.ym.length === 4 ? e.ym.slice(0, 4) === sel.ym : e.ym === sel.ym; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }) : [];
+      if (col && sel.ym.slice(0, 4) === yr) {
+        detail = '<div class="pagehead" style="margin-top:24px"><div><h2>' + esc(col.label) + " \u2014 " + esc(sel.ym.length === 4 ? sel.ym : monthLabel(sel.ym)) + '<span class="count">' + list.length + '</span></h2></div><div><button class="btn sm" data-act="report-clear">Close list</button></div></div>' +
+          '<div class="tablewrap"><table class="tbl"><thead><tr><th>Date</th><th>' + (sel.key === "purchased" ? "Seller" : "Customer") + "</th><th>Container #</th><th>Details</th>" + (col.money ? "<th>Amount</th>" : "") + "</tr></thead><tbody>" +
+          list.map(function (e) {
+            return '<tr><td class="num">' + esc(fmtDate(e.date)) + '</td><td style="font-weight:600">' + (esc(e.who) || "\u2014") + '</td><td class="cid">' + (esc(e.container) || "\u2014") + "</td><td>" + (esc(e.detail) || "\u2014") + "</td>" +
+              (col.money ? '<td class="num money">' + money(e.amount, 0) + "</td>" : "") + "</tr>";
+          }).join("") + "</tbody></table></div>";
+      }
+    }
+    v.innerHTML =
+      '<div class="pagehead"><div><h2>Reports</h2><div class="sub">Month-by-month activity. Click any number to list what is behind it.</div></div>' +
+      '<div class="fld" style="margin:0"><label>Year</label><select class="in" id="report-year">' + opt(yearList, yr) + "</select></div></div>" +
+      '<div class="tablewrap"><table class="tbl"><thead><tr><th>Month</th>' + REPORT_COLS.map(function (c) { return "<th>" + esc(c.label) + "</th>"; }).join("") + "</tr></thead><tbody>" + body + foot + "</tbody></table></div>" +
+      '<div class="count" style="margin-top:8px">Sold = confirmed sales (including rentals bought by the customer). New rentals = by start date. Returns = rentals ended, not counting ones the customer bought. Contract hauls = by service date. Purchased = containers bought for sales inventory, by purchase date, at total cost.</div>' +
+      detail;
+  }
+
   /* ---- Container Search: type any container number, get a plain answer about what it is and where it stands ---- */
   function renderContainerSearch(v) {
     v.innerHTML =
@@ -6016,6 +6091,12 @@
     "rental-schedule-return": function (t) { rentalScheduleReturnModal(t.getAttribute("data-id")); },
     "rental-schedule-return-confirm": function (t) { rentalScheduleReturnConfirm(t.getAttribute("data-id")); },
     "lookup-add": function (t) { lookupAdd(t.getAttribute("data-kind")); },
+    "report-cell": function (t) {
+      var key = t.getAttribute("data-key"), ym = t.getAttribute("data-ym");
+      ui.reportSel = (ui.reportSel && ui.reportSel.key === key && ui.reportSel.ym === ym) ? null : { key: key, ym: ym };
+      render();
+    },
+    "report-clear": function () { ui.reportSel = null; render(); },
     "lookup-add-rented-save": function () { rentedContainerSave(); },
     "rental-purchase": function (t) { rentalPurchaseModal(t.getAttribute("data-id")); },
     "rental-purchase-confirm": function (t) { rentalPurchaseConfirm(t.getAttribute("data-id")); },
@@ -6351,6 +6432,7 @@
     if (e.target.id === "fleet-type") { ui.fleetType = e.target.value; renderFleetTable(); }
     else if (e.target.classList.contains("rental-end-input")) { rentalEndDateEdit(e.target.getAttribute("data-id"), e.target.value); }
     else if (e.target.id === "bill-month") { ui.billMonth = e.target.value; render(); }
+    else if (e.target.id === "report-year") { ui.reportYear = e.target.value; ui.reportSel = null; render(); }
 
     else if (e.target.classList.contains("coll-stage-select")) { setCollectionStage(e.target.getAttribute("data-id"), e.target.value); renderCollections(el("view")); }
     else if (e.target.id === "q-category") { quoteShowGroup(e.target.value); }
