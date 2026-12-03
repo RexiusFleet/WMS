@@ -1530,7 +1530,7 @@
       if (r.poNumber) refs.push("PO " + r.poNumber);
       var endCell = r.endDate
         ? '<input class="in mono rental-end-input" type="date" data-id="' + esc(r.id) + '" value="' + esc(r.endDate) + '" style="min-width:150px">' +
-          '<div class="subline">' + (r.actualReturnDate && r.actualReturnDate !== r.endDate ? "Picked up " + esc(fmtDate(r.actualReturnDate)) : "") + "</div>"
+          '<div class="subline">' + (rentalPurchaseSale(r) ? "Purchased by customer \u00b7 " + money(rentalPurchaseSale(r).salePrice, 0) : (r.actualReturnDate && r.actualReturnDate !== r.endDate ? "Picked up " + esc(fmtDate(r.actualReturnDate)) : "")) + "</div>"
         : '<span class="badge b-rent">active</span>';
       var returnCard = rentalScheduledReturnCard(r.id);
       var returnAction = "";
@@ -1542,6 +1542,7 @@
             '<div class="subline">' + (returnCard.scheduledDate ? "Pickup " + esc(fmtDate(returnCard.scheduledDate)) + (returnCard.driver ? " \u00b7 " + esc(returnCard.driver) : "") : "Pickup not scheduled yet") + "</div>" +
             '<button class="btn sm ghost" data-act="rental-edit-return" data-id="' + esc(r.id) + '">Edit requested return date</button>'
           : '<button class="btn sm" data-act="rental-schedule-return" data-id="' + esc(r.id) + '">Schedule return</button>';
+        returnAction += '<div style="margin-top:6px"><button class="btn sm ghost" data-act="rental-purchase" data-id="' + esc(r.id) + '" title="The customer is buying this container instead of returning it">Customer purchased</button></div>';
       }
       return "<tr>" +
         '<td class="cid">' + esc(containerLabel(r.containerId)) + "</td>" +
@@ -1827,6 +1828,87 @@
     state.dispatchcards.unshift(card);
     closeModal();
     flash("Return scheduled \u2014 billing ends " + fmtDate(reqDate) + (pickDate && pickDate !== reqDate ? ", pickup requested " + fmtDate(pickDate) : "") + " \u2014 added to the dispatch calendar");
+    commit();
+  }
+
+  /* ---- Rental purchase: the customer buys the container they are renting ----
+     Ends the rental on the purchase date, moves the container out of the rental fleet into
+     Sold containers, cancels any scheduled pickup, and queues the sale on Sales History for billing. */
+  var RENTAL_PURCHASE_TAG = "Purchased off rent";
+  function rentalPurchaseSale(r) {
+    if (!r || !r.endDate) return null;
+    return state.salesinvoices.find(function (s) {
+      return s.containerId === r.containerId && s.customerId === r.customerId && String(s.notes || "").indexOf(RENTAL_PURCHASE_TAG) === 0;
+    }) || null;
+  }
+  function rentalPurchaseModal(id) {
+    var r = rentalById(id);
+    if (!r || r.endDate) return;
+    var placeholder = !r.containerId || /^RN-/.test(r.containerId);
+    var cont = containerById(r.containerId);
+    var card = rentalScheduledReturnCard(r.id);
+    openModal("Customer purchased container",
+      "<div>" + esc(customerName(r.customerId)) + " is buying " + (placeholder ? "the container" : '<span class="cid">' + esc(containerLabel(r.containerId)) + "</span>") +
+      (cont && cont.type ? " (" + esc(cont.type) + ")" : "") + " they have on rent at " + money(r.monthlyRate, 0) + "/mo" + (r.shipToAddress ? ", at " + esc(r.shipToAddress) : "") + ".</div>" +
+      (placeholder ? '<div class="fld"><label>Container # (this rental has no container number on file)</label><input class="in mono" id="rp-container" placeholder="123456-7"></div>' : "") +
+      '<div class="fld"><label>Purchase date (rent stops on this date)</label>' +
+      '<div class="combo-wrap"><input type="hidden" id="rp-date" value="' + today() + '">' +
+      '<input class="in" id="rp-date-display" readonly value="' + esc(formatDateDisplay(today())) + '" data-act="quote-date-toggle" data-field="rp-date" style="cursor:pointer">' +
+      '<div class="combo-list cal-panel" id="rp-date-cal"></div></div></div>' +
+      '<div class="row"><div class="fld"><label>Sale price</label><input class="in mono" id="rp-price" type="number" min="0" step="1" placeholder="0"></div>' +
+      '<div class="fld"><label>PO # (optional)</label><input class="in" id="rp-po" value="' + esc(r.poNumber || "") + '"></div></div>' +
+      '<div class="fld"><label>Notes (optional)</label><input class="in" id="rp-notes" placeholder="Anything billing should know"></div>' +
+      '<div class="muted" style="font-size:12px;line-height:1.5">Recording this will:<br>' +
+      "1. End the rental on the purchase date \u2014 it shows in Billing for that month so it can be removed from recurring and any rent credit issued. No pickup fee is charged.<br>" +
+      "2. Take the container out of the rental fleet and list it under Sold containers on Sales History.<br>" +
+      "3. Add the sale to Sales History, ready to be billed.<br>" +
+      (card ? "4. Cancel the pickup that is already on the dispatch calendar.<br>" : "") +
+      "</div>",
+      '<button class="btn" data-act="modal-close">Cancel</button>' +
+      '<button class="btn primary" data-act="rental-purchase-confirm" data-id="' + esc(id) + '">Record purchase</button>');
+  }
+  function rentalPurchaseConfirm(id) {
+    var r = rentalById(id);
+    if (!r || r.endDate) return;
+    var date = el("rp-date").value || today();
+    var price = Number(el("rp-price").value) || 0;
+    var po = el("rp-po").value.trim(), extra = el("rp-notes").value.trim();
+    var oldCid = r.containerId;
+    var cid = el("rp-container") ? el("rp-container").value.trim() : oldCid;
+    if (!cid) return flash("Enter the container # being purchased", true);
+    if (!(price > 0)) return flash("Enter the sale price", true);
+    if (r.startDate && date < r.startDate) return flash("Purchase date can\u2019t be before the rental started (" + fmtDate(r.startDate) + ")", true);
+    var existingSale = state.salescontainers.find(function (c) { return String(c.id).toLowerCase() === cid.toLowerCase(); });
+    if (existingSale && existingSale.status !== "Sold") return flash("Container " + cid + " is already in sales inventory as " + existingSale.status + " \u2014 fix that record first", true);
+    var cont = containerById(oldCid);
+    var custName = customerName(r.customerId);
+    var note = RENTAL_PURCHASE_TAG + (r.rentalNumber ? " \u00b7 Rental " + r.rentalNumber : "") + (po ? " \u00b7 PO " + po : "") + (extra ? " \u00b7 " + extra : "");
+    // 1. end the rental; no pickup happens, so there is no actual return date
+    state.rentals = state.rentals.map(function (x) {
+      return x.id === id ? Object.assign({}, x, { containerId: cid, endDate: date, requestedReturnDate: date, poNumber: po || x.poNumber }) : x;
+    });
+    // 2. cancel a scheduled pickup, if any
+    state.dispatchcards = state.dispatchcards.filter(function (c) { return !(c.sourceType === "rental" && c.sourceId === id && c.category === "Rental Return"); });
+    // 3. container leaves the rental fleet and becomes a sold container
+    state.containers = state.containers.filter(function (c) { return c.id !== oldCid; });
+    if (!existingSale) {
+      var grade = cont ? (cont.grade || "") : "";
+      state.salescontainers.unshift({
+        id: cid, type: cont ? cont.type : "", grade: grade,
+        condition: grade === "New / One-Trip" ? "One Trip" : grade === "Cargo-Worthy" ? "CW" : "Used", rating: 0,
+        color: "", location: r.shipToAddress || (cont ? cont.location || "" : ""),
+        containerPrice: 0, shippingCost: 0, repairCost: 0, repairs: "", hauler: "", seller: "", invoiceNumber: "", purchaseDate: "",
+        bookValue: 0, status: "Sold", reservedByQuoteId: null, reservedAt: null,
+        notes: "Former rental unit \u2014 purchased by " + custName + " on " + fmtDate(date) + (cont && cont.notes ? " \u00b7 " + cont.notes : "")
+      });
+    }
+    // 4. the sale itself, waiting to be billed
+    state.salesinvoices.unshift({
+      id: uid(), customerId: r.customerId, customerName: custName, containerId: cid,
+      salePrice: price, confirmedDate: date, billed: false, notes: note
+    });
+    closeModal();
+    flash("Purchase recorded \u2014 rental ended " + fmtDate(date) + ", " + money(price, 0) + " sale added to Sales History");
     commit();
   }
 
@@ -2121,7 +2203,7 @@
       action:    { h: "",                  w: "12%" }
     };
     function billCell(key, r, ex) {
-      var cont = containerById(r.containerId);
+      var cont = containerById(r.containerId) || salesContainerById(r.containerId);
       switch (key) {
         case "customer":  return "<td>" + customerCellHtml(r.customerId) + "</td>";
         case "amount":    return '<td class="num money" style="color:' + (ex.amountColor || "var(--primary)") + ';font-weight:700">' + ex.amountHtml + "</td>";
@@ -2133,7 +2215,7 @@
         case "container": return "<td>" + billingContainerCell(r.containerId) + "</td>";
         case "shipto":    return "<td>" + (esc(r.shipToAddress) || "—") + "</td>";
         case "delivered": return '<td class="num" style="white-space:nowrap">' + fmtDate(r.startDate) + "</td>";
-        case "returned":  return '<td class="num" style="white-space:nowrap">' + (r.endDate ? fmtDate(r.endDate) : "—") + "</td>";
+        case "returned":  return '<td class="num" style="white-space:nowrap">' + (r.endDate ? fmtDate(r.endDate) : "—") + (rentalPurchaseSale(r) ? '<div class="subline">Purchased</div>' : "") + "</td>";
         case "age":       return '<td class="num">' + monthsElapsedCalendar(r.startDate, today()) + " mo</td>";
         case "action":    return "<td>" + (ex.actionHtml || "") + "</td>";
       }
@@ -2153,7 +2235,7 @@
 
     /* Stage 2: pick-up fee */
     var PICKUP_COLS = ["customer", "amount", "po", "size", "rate", "rentalno", "container", "shipto", "delivered", "returned", "action"];
-    var pickupRows = retList.map(function (r) {
+    var pickupRows = retList.filter(function (r) { return !rentalPurchaseSale(r); }).map(function (r) {
       var pickupInv = state.invoices.find(function (i) { return i.rentalId === r.id && i.kind === "pickup"; });
       var billedLocked = pickupInv && pickupInv.status === "paid";
       var billedBtn = '<button class="btn sm ' + (billedLocked ? "ghost" : (pickupInv ? "danger" : "primary")) + '" data-act="bill-return-billed" data-id="' + esc(r.id) + '">' + (billedLocked ? "Billed — locked" : pickupInv ? "Billed — undo" : "Mark billed") + "</button>";
@@ -2198,7 +2280,7 @@
     }).join("");
 
     var newPendingCount = newList.filter(function (r) { return !invoiceExists(r.id, "initial", null); }).length;
-    var pickupPendingCount = retList.filter(function (r) { return !state.invoices.some(function (i) { return i.rentalId === r.id && i.kind === "pickup"; }); }).length;
+    var pickupPendingCount = retList.filter(function (r) { return !rentalPurchaseSale(r) && !state.invoices.some(function (i) { return i.rentalId === r.id && i.kind === "pickup"; }); }).length;
     var creditPendingCount = retList.filter(function (r) { return !state.invoices.some(function (i) { return i.rentalId === r.id && i.kind === "credit"; }); }).length;
     var removedPendingCount = retList.filter(function (r) { return r.addedToRecurring; }).length;
     var needsRecurringPendingCount = pendingList.filter(function (r) { return needsRecurringActionable(r, ym); }).length;
@@ -5753,6 +5835,8 @@
     "rental-newcust-create": function () { rentalNewCustomerCreate(); },
     "rental-schedule-return": function (t) { rentalScheduleReturnModal(t.getAttribute("data-id")); },
     "rental-schedule-return-confirm": function (t) { rentalScheduleReturnConfirm(t.getAttribute("data-id")); },
+    "rental-purchase": function (t) { rentalPurchaseModal(t.getAttribute("data-id")); },
+    "rental-purchase-confirm": function (t) { rentalPurchaseConfirm(t.getAttribute("data-id")); },
     "rental-view": function (t) { ui.rentalView = t.getAttribute("data-view"); render(); },
     "bill-new-toggle": function (t) { toggleNewRentalInvoice(t.getAttribute("data-id")); },
     "bill-section-toggle": function (t) {
