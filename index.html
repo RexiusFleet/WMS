@@ -2512,8 +2512,12 @@
         return '<button class="chip ' + (ui.salesBillFilter === s ? "on" : "") + '" data-act="sales-bill-filter" data-filter="' + s + '">' + s.charAt(0).toUpperCase() + s.slice(1) + "</button>";
       }).join("") + "</div>" +
       '<div id="sales-bill-table"></div>' +
-      '<div class="count" id="sales-bill-count" style="margin-top:8px"></div>';
+      '<div class="count" id="sales-bill-count" style="margin-top:8px"></div>' +
+      '<div class="pagehead" style="margin-top:28px"><div><h2>Sold containers</h2><div class="sub">Containers marked Sold \u2014 they no longer show on Sales Inventory</div></div></div>' +
+      '<div id="sales-table"></div>' +
+      '<div class="count" id="sales-count" style="margin-top:8px"></div>';
     renderSalesBillingTable();
+    renderSalesTable(true);
   }
   function renderSalesBillingTable() {
     var list = salesBillingList();
@@ -2646,8 +2650,8 @@
   function salesList() {
     var term = ui.salesQ.trim().toLowerCase();
     return state.salescontainers.filter(function (c) {
-      if (ui.salesFilter === "In stock") { if (c.status === "Sold") return false; }
-      else if (ui.salesFilter !== "all" && c.status !== ui.salesFilter) return false;
+      if (c.status === "Sold") return false; // sold containers live on Sales History
+      if (ui.salesFilter !== "all" && c.status !== ui.salesFilter) return false;
       if (ui.salesSize !== null && (c.type || "") !== ui.salesSize) return false;
       if (ui.salesCond !== null && (c.condition || "") !== ui.salesCond) return false;
       if (!term) return true;
@@ -2655,6 +2659,7 @@
     });
   }
   function renderSalesInv(v) {
+    if (["all", "Available", "Reserved"].indexOf(ui.salesFilter) === -1) ui.salesFilter = "all";
     v.innerHTML =
       '<div class="pagehead"><div><h2>Sales Inventory<span class="count">' + state.salescontainers.filter(function (c) { return c.status !== "Sold"; }).length + '</span></h2><div class="sub">Containers for outright sale — separate from the rental fleet</div></div>' +
       '<div style="display:flex;gap:8px"><button class="btn" data-act="labels-open" data-pool="sales">Print QR Labels</button>' +
@@ -2662,7 +2667,7 @@
       salesSummaryHtml() +
       '<div class="toolbar"><div class="search"><input class="in" id="sales-search" placeholder="Search container #, size, condition, color, location…" value="' + esc(ui.salesQ) + '"></div></div>' +
       '<div class="chips" style="margin-bottom:14px">' +
-      ["all", "In stock", "Available", "Reserved", "Sold"].map(function (s) {
+      ["all", "Available", "Reserved"].map(function (s) {
         return '<button class="chip ' + (ui.salesFilter === s ? "on" : "") + '" data-act="sales-filter" data-filter="' + s + '">' + (s === "all" ? "All" : s) + "</button>";
       }).join("") +
       (ui.salesSize !== null || ui.salesCond !== null
@@ -2719,8 +2724,8 @@
     return '<div class="tablewrap" style="margin-bottom:6px"><table class="tbl"><thead>' + head + "</thead><tbody>" + body + foot + "</tbody></table></div>" +
       '<div class="count" style="margin-bottom:16px">In stock now (available + reserved): number of containers and average total cost, by size and condition. Click a number to list those containers below.</div>';
   }
-  function renderSalesTable() {
-    var list = salesList();
+  function renderSalesTable(soldOnly) {
+    var list = soldOnly ? state.salescontainers.filter(function (c) { return c.status === "Sold"; }) : salesList();
     var rows = list.map(function (c) {
       var reserveInfo = "—";
       if (c.status === "Reserved" && c.reservedAt) {
@@ -2744,10 +2749,10 @@
         '<button class="btn sm ghost" data-act="sales-edit" data-id="' + esc(c.id) + '">Edit</button>' +
         '<button class="btn sm ghost danger" data-act="sales-del" data-id="' + esc(c.id) + '">Del</button></td></tr>';
     }).join("");
-    if (!list.length) rows = '<tr><td colspan="10" class="empty-row">No sales containers match.</td></tr>';
+    if (!list.length) rows = '<tr><td colspan="10" class="empty-row">' + (soldOnly ? "No sold containers yet." : "No sales containers match.") + "</td></tr>";
     el("sales-table").innerHTML =
       '<div class="tablewrap"><table class="tbl"><thead><tr><th>Container #</th><th>Size</th><th>Condition</th><th>Rating</th><th>Color</th><th>Location</th><th>Total cost</th><th>Status</th><th>Reserved by</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>";
-    el("sales-count").textContent = "Showing " + list.length + " of " + state.salescontainers.length;
+    el("sales-count").textContent = soldOnly ? list.length + " sold" : "Showing " + list.length + " of " + state.salescontainers.filter(function (c) { return c.status !== "Sold"; }).length + " in stock";
   }
   function salesTotalCost() {
     var n = function (id) { return el(id) ? Number(el(id).value) || 0 : 0; };
@@ -5818,8 +5823,10 @@
     "sales-bill-filter": function (t) { ui.salesBillFilter = t.getAttribute("data-filter"); render(); },
     "inv-find-open": function (t) {
       var pool = t.getAttribute("data-pool"), id = t.getAttribute("data-id");
+      var soldOne = pool === "sales" && state.salescontainers.some(function (c) { return String(c.id) === String(id) && c.status === "Sold"; });
+      if (soldOne) { navGo({ tab: "sales-history" }); render(); return; } // sold containers are listed on Sales History
       ui.invView = pool === "sales" ? "sales" : "rental"; navRemember();
-      if (pool === "sales") { ui.salesQ = id; ui.salesFilter = "all"; } else { ui.fleetQ = id; ui.fleetFilter = "All"; ui.fleetType = ""; }
+      if (pool === "sales") { ui.salesQ = id; ui.salesFilter = "all"; ui.salesSize = null; ui.salesCond = null; } else { ui.fleetQ = id; ui.fleetFilter = "All"; ui.fleetType = ""; }
       render();
     },
     "inv-view": function (t) { ui.invView = t.getAttribute("data-view"); render(); },
@@ -5835,7 +5842,7 @@
       var size = t.hasAttribute("data-size") ? t.getAttribute("data-size") : null, cond = t.hasAttribute("data-cond") ? t.getAttribute("data-cond") : null;
       if (ui.salesSize === size && ui.salesCond === cond) { size = null; cond = null; } // clicking the active cell clears it
       ui.salesSize = size; ui.salesCond = cond;
-      if (size !== null || cond !== null || ui.salesFilter === "Sold") ui.salesFilter = "In stock";
+      if (size !== null || cond !== null) ui.salesFilter = "all";
       render();
     },
     "sales-cell-clear": function () { ui.salesSize = null; ui.salesCond = null; render(); },
