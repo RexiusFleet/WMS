@@ -2604,7 +2604,7 @@
     renderSoldContainersTable();
   }
   /* Sales History shows the same columns in both sections: the container, who bought it, where and when it was delivered, and the price. */
-  var SALE_HISTORY_HEAD = "<th>Container #</th><th>Size</th><th>Condition</th><th>Color</th><th>Customer</th><th>Delivery location</th><th>Delivered</th><th>Sale price</th>";
+  var SALE_HISTORY_HEAD = "<th>Customer</th><th>Size</th><th>Condition</th><th>Color</th><th>Container #</th><th>Delivery location</th><th>Delivered</th><th>Sale price</th>";
   function saleDeliveryLocation(s) {
     if (!s) return "";
     var cid = String(s.containerId || "");
@@ -2619,12 +2619,12 @@
     var dash = '<span class="muted">\u2014</span>';
     var acct = s ? customerAccountNumber(s.customerId) : "";
     var loc = saleDeliveryLocation(s);
-    return '<td class="cid">' + esc(id) + "</td>" +
+    return (s ? '<td style="font-weight:600">' + esc(s.customerName) + (acct ? '<div class="subline mono">Acct ' + esc(acct) + "</div>" : "") +
+        (s.notes ? '<div class="subline" style="white-space:normal;font-weight:400">' + esc(s.notes) + "</div>" : "") + "</td>" : "<td>" + dash + "</td>") +
       "<td>" + (c && c.type ? esc(c.type) : dash) + "</td>" +
       "<td>" + (c && c.condition ? esc(c.condition) : dash) + "</td>" +
       "<td>" + (c && c.color ? esc(c.color) : dash) + "</td>" +
-      (s ? '<td style="font-weight:600">' + esc(s.customerName) + (acct ? '<div class="subline mono">Acct ' + esc(acct) + "</div>" : "") +
-        (s.notes ? '<div class="subline" style="white-space:normal;font-weight:400">' + esc(s.notes) + "</div>" : "") + "</td>" : "<td>" + dash + "</td>") +
+      '<td class="cid">' + esc(id) + "</td>" +
       "<td>" + (loc ? esc(loc) : dash) + "</td>" +
       '<td class="num">' + (s && s.confirmedDate ? fmtDate(s.confirmedDate) : dash) + "</td>" +
       '<td class="num money">' + (s ? money(s.salePrice, 0) : dash) + "</td>";
