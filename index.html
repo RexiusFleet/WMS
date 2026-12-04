@@ -4972,9 +4972,14 @@
     if (card.specColor && (c.color || "").trim().toLowerCase().indexOf(card.specColor.trim().toLowerCase()) === -1) return false;
     return true;
   }
-  function specMismatchReasons(found, card) {
+  // A container marked Sold (e.g. carried over from the old sales log) that has no sale recorded in the app yet.
+  function soldWithoutSaleRecord(c) {
+    return !!c && c.status === "Sold" && !state.salesinvoices.some(function (s) { return String(s.containerId || "").toLowerCase() === String(c.id).toLowerCase(); });
+  }
+  // officeEntry: the office is back-filling a finished job, so a Sold container with no sale on file may be tied to it.
+  function specMismatchReasons(found, card, officeEntry) {
     var why = [];
-    if (found.status === "Sold") why.push("it is already sold");
+    if (found.status === "Sold") { if (!(officeEntry && soldWithoutSaleRecord(found))) why.push(soldWithoutSaleRecord(found) ? "it is already sold" : "it is already sold and has a sale on Sales History"); }
     else if (found.status !== "Available") why.push("it is " + String(found.status).toLowerCase() + " for another job");
     if (state.dispatchcards.some(function (c) { return c.id !== card.id && c.containerId === found.id && !c.dispatcherConfirmed; })) why.push("it is already assigned to another job");
     if (splitIds(card.excludedIds).indexOf(found.id) !== -1) why.push("the office held it back for another customer");
@@ -5149,7 +5154,8 @@
       if (card.containerId) containerHtml = '<div class="formula">Container on this job: <strong class="mono">' + esc(card.containerId) + "</strong></div>";
       else containerHtml =
         (spec ? '<div class="formula"><strong>Driver\u2019s choice</strong> \u2014 must be an available container matching: ' + esc([card.specType, card.specCondition, card.specColor].filter(Boolean).join(", ")) + "</div>" : "") +
-        '<div class="fld"><label>Container # the driver used' + (isRental ? " (optional)" : " *") + '</label><input class="in mono" id="pd-container" placeholder="e.g. 123456-7"></div>';
+        '<div class="fld"><label>Container # the driver used' + (isRental ? " (optional)" : " *") + '</label><input class="in mono" id="pd-container" placeholder="e.g. 123456-7"></div>' +
+        (card.category === "Sales" ? '<div class="muted" style="font-size:12px;margin-top:-4px">A container already marked Sold can be used here as long as no sale has been recorded against it yet.</div>' : "");
     }
     openModal("Enter driver info \u2014 " + esc(card.customerName),
       '<div class="formula">' + esc(card.category) + " \u00b7 " + esc(dispatchCardSummary(card)) + "<br>Scheduled " + esc(fmtDate(card.scheduledDate)) + " \u00b7 " + esc(card.driver) + "</div>" +
@@ -5181,7 +5187,7 @@
         var found = findContainerCaseInsensitive(card.category === "Sales" ? "sales" : "fleet", raw);
         if (!found) return flash("\u201c" + raw + "\u201d isn\u2019t in " + (card.category === "Sales" ? "sales" : "fleet") + " inventory", true);
         if (card.category === "Sales") {
-          var why = specMismatchReasons(found, card);
+          var why = specMismatchReasons(found, card, true);
           if (why.length) return flash("Can\u2019t use " + found.id + ": " + why.join("; "), true);
           state.salescontainers = state.salescontainers.map(function (c) { return c.id === found.id ? Object.assign({}, c, { status: "Reserved", reservedByQuoteId: card.sourceId, reservedAt: today() }) : c; });
         }
