@@ -2914,18 +2914,12 @@
   }
   function renderSalesBillingTable() {
     var list = salesBillingList();
-    var totalShown = list.reduce(function (s, x) { return s + (Number(x.salePrice) || 0); }, 0);
-    var unbilledShown = list.filter(function (x) { return !x.billed; }).reduce(function (s, x) { return s + (Number(x.salePrice) || 0); }, 0);
     var rows = list.map(function (s) {
       return "<tr" + (s.billed ? ' class="row-done"' : "") + ">" + saleHistoryCells(salesContainerById(s.containerId), s, s.containerId) +
         '<td class="right"><button class="btn sm ' + (s.billed ? "ghost" : "primary") + '" data-act="sales-bill-toggle" data-id="' + esc(s.id) + '">' + (s.billed ? "Billed \u2014 undo" : "Mark billed") + "</button></td></tr>";
     }).join("");
     if (!list.length) rows = '<tr><td colspan="9" class="empty-row">No confirmed sales yet — these show up once a dispatcher confirms a sale delivery.</td></tr>';
     el("sales-bill-table").innerHTML =
-      '<div class="kpis" style="margin-bottom:16px">' +
-      '<div class="kpi" style="--accent:#1e4d3a"><div class="lbl">Sales shown</div><div class="val">' + list.length + "</div></div>" +
-      '<div class="kpi" style="--accent:#1f7a4d"><div class="lbl">Total shown</div><div class="val">' + moneyWhole(totalShown) + "</div></div>" +
-      '<div class="kpi" style="--accent:#946610"><div class="lbl">Unbilled shown</div><div class="val">' + moneyWhole(unbilledShown) + "</div></div></div>" +
       '<div class="tablewrap"><table class="tbl"><thead><tr>' + SALE_HISTORY_HEAD + "<th></th></tr></thead><tbody>" + rows + "</tbody></table></div>";
     el("sales-bill-count").textContent = "Showing " + list.length + " of " + state.salesinvoices.length;
   }
