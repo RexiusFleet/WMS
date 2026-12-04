@@ -1411,7 +1411,8 @@
       }).join("<br>") + (past.length > 5 ? '<br><span class="muted">+ ' + (past.length - 5) + " earlier</span>" : ""));
     }
     return '<div class="card" style="padding:16px 18px;margin-bottom:12px">' +
-      '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span class="cid" style="font-size:18px">' + esc(id) + '</span><span class="badge ' + kindClass + '">' + kind + "</span></div>" +
+      '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span class="cid" style="font-size:18px">' + esc(id) + '</span><span class="badge ' + kindClass + '">' + kind + "</span>" +
+      (c ? '<button class="btn sm primary" style="margin-left:auto" data-act="' + (h.pool === "sales" ? "sales-edit" : "fleet-edit") + '" data-id="' + esc(id) + '">Open / edit container</button>' : "") + "</div>" +
       '<div style="font-size:16px;font-weight:650;margin:8px 0 6px">' + verdict + "</div>" + lines + "</div>";
   }
   /* Add a container straight from Container Search when the number isn't on file. */
