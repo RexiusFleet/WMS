@@ -4938,10 +4938,34 @@
     }
   }
   function splitIds(v) { return v ? String(v).split(",").map(function (x) { return x.trim(); }).filter(Boolean) : []; }
+  /* Colours are typed by hand, so the same paint gets different names. Names in one family count as the same colour. */
+  var COLOR_FAMILIES = [
+    ["beige", "tan", "cream", "sand", "sandstone", "khaki", "desert", "buff", "ivory", "almond"],
+    ["gray", "grey", "slate", "charcoal", "silver"],
+    ["green", "forest", "olive", "sage"],
+    ["blue", "navy"],
+    ["red", "maroon", "burgundy"],
+    ["brown", "chocolate", "bronze"],
+    ["white", "off-white", "offwhite"]
+  ];
+  function colorFamilies(v) {
+    var t = String(v || "").toLowerCase();
+    var out = [];
+    COLOR_FAMILIES.forEach(function (fam, i) { if (fam.some(function (w) { return t.indexOf(w) !== -1; })) out.push(i); });
+    return out;
+  }
+  function colorMatches(wanted, actual) {
+    var w = String(wanted || "").trim().toLowerCase(), a = String(actual || "").trim().toLowerCase();
+    if (!w) return true;
+    if (!a) return false;
+    if (a.indexOf(w) !== -1 || w.indexOf(a) !== -1) return true;
+    var fw = colorFamilies(w), fa = colorFamilies(a);
+    return fw.some(function (i) { return fa.indexOf(i) !== -1; });
+  }
   function salesCritMatch(c, card) {
     if (card.specType && c.type !== card.specType) return false;
     if (card.specCondition && c.condition !== card.specCondition) return false;
-    if (card.specColor && (c.color || "").trim().toLowerCase().indexOf(card.specColor.trim().toLowerCase()) === -1) return false;
+    if (card.specColor && !colorMatches(card.specColor, c.color)) return false;
     return true;
   }
   // containers that fit the job's criteria but the driver must NOT use, with the reason
@@ -4970,7 +4994,7 @@
     if (splitIds(card.excludedIds).indexOf(c.id) !== -1) return false;
     if (card.specType && c.type !== card.specType) return false;
     if (card.specCondition && c.condition !== card.specCondition) return false;
-    if (card.specColor && (c.color || "").trim().toLowerCase().indexOf(card.specColor.trim().toLowerCase()) === -1) return false;
+    if (card.specColor && !colorMatches(card.specColor, c.color)) return false;
     return true;
   }
   // A container marked Sold (e.g. carried over from the old sales log) that has no sale recorded in the app yet.
@@ -4986,7 +5010,7 @@
     if (splitIds(card.excludedIds).indexOf(found.id) !== -1) why.push("the office held it back for another customer");
     if (card.specType && found.type !== card.specType) why.push("size is " + found.type + ", job needs " + card.specType);
     if (card.specCondition && found.condition !== card.specCondition) why.push("condition is " + found.condition + ", job needs " + card.specCondition);
-    if (card.specColor && (found.color || "").trim().toLowerCase().indexOf(card.specColor.trim().toLowerCase()) === -1) why.push("color is " + (found.color || "unlisted") + ", job needs " + card.specColor);
+    if (card.specColor && !officeEntry && !colorMatches(card.specColor, found.color)) why.push("color is " + (found.color || "unlisted") + ", job needs " + card.specColor);
     return why;
   }
   function driverCaptureContainer(cardId, rawValue) {
